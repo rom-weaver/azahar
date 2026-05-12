@@ -500,6 +500,13 @@ void Context::MakeRequestNonSSL(httplib::Request& request, const Common::URLInfo
 
 void Context::MakeRequestSSL(httplib::Request& request, const Common::URLInfo& url_info,
                              std::vector<Context::RequestHeader>& pending_headers) {
+#ifdef __EMSCRIPTEN__
+    // No SSL on emscripten — return a failure state so callers can move on.
+    LOG_ERROR(Service_HTTP, "SSL HTTP requests are unavailable on emscripten builds");
+    state = RequestState::Completed;
+    FinishTransfer();
+    return;
+#else
     httplib::Error error{-1};
     X509* cert = nullptr;
     EVP_PKEY* key = nullptr;
@@ -556,6 +563,7 @@ void Context::MakeRequestSSL(httplib::Request& request, const Common::URLInfo& u
     }
 
     FinishTransfer();
+#endif // __EMSCRIPTEN__
 }
 
 bool Context::ContentProvider(size_t offset, size_t length, httplib::DataSink& sink) {
