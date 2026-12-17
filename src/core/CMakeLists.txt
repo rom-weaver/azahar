@@ -577,6 +577,14 @@ if (NOT MSVC)
         arm/fastinterp/fastinterp_flags.h
         arm/fastinterp/fastinterp_types.h
     )
+    # FastInterp charges ticks with the JIT's per-instruction model, which the
+    # Dynarmic block above only builds on x86_64 and arm64.
+    if (NOT ("x86_64" IN_LIST ARCHITECTURE OR "arm64" IN_LIST ARCHITECTURE))
+        target_sources(citra_core PRIVATE
+            arm/dynarmic/arm_tick_counts.cpp
+            arm/dynarmic/arm_tick_counts.h
+        )
+    endif()
 endif()
 
 if (CITRA_USE_PRECOMPILED_HEADERS)

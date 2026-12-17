@@ -628,11 +628,18 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
                 *this, *memory, i, timing->GetTimer(i), *exclusive_monitor));
         }
 #else
+        LOG_WARNING(Core, "CPU JIT requested, but Dynarmic not available");
         for (u32 i = 0; i < num_cores; ++i) {
+#ifdef HAVE_FASTINTERP
+            if (Settings::values.use_fastinterp) {
+                cpu_cores.push_back(std::make_shared<FastInterp::ARM_FastInterp>(
+                    *this, *memory, i, timing->GetTimer(i)));
+                continue;
+            }
+#endif
             cpu_cores.push_back(
                 std::make_shared<ARM_DynCom>(*this, *memory, USER32MODE, i, timing->GetTimer(i)));
         }
-        LOG_WARNING(Core, "CPU JIT requested, but Dynarmic not available");
 #endif
 #ifdef HAVE_FASTINTERP
     } else if (Settings::values.use_fastinterp) {
