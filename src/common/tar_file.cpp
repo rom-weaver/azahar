@@ -112,7 +112,9 @@ struct TarArchiveImpl {
                     return Fail();
                 }
                 file_infos.emplace_back(TarArchive::TarFileInfo{
-                    .name = std::string(name), .position = position, .size = h.size});
+                    .name = std::string(name),
+                    .position = static_cast<std::size_t>(position),
+                    .size = static_cast<std::size_t>(h.size)});
             }
 
             if (mtar_next(&tar) != MTAR_ESUCCESS) {
