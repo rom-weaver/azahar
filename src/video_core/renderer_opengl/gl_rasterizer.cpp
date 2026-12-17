@@ -171,9 +171,12 @@ RasterizerOpenGL::RasterizerOpenGL(Memory::MemorySystem& memory, Pica::PicaCore&
 
     glEnable(GL_BLEND);
 
+#if !defined(__EMSCRIPTEN__)
+    // WebGL 2 has no per-sample shading, and glMinSampleShading is not provided there.
     glEnable(GL_MULTISAMPLE);
     glEnable(GL_SAMPLE_SHADING);
     glMinSampleShading(1.0f);
+#endif
 }
 
 RasterizerOpenGL::~RasterizerOpenGL() = default;
