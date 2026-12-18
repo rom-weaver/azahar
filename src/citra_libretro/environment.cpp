@@ -28,6 +28,9 @@ static retro_environment_t environ_cb;
 static retro_input_poll_t input_poll_cb;
 static retro_input_state_t input_state_cb;
 static retro_hw_get_current_framebuffer_t framebuffer_cb;
+// The maximum geometry the frontend last sized its frame buffers for; 0 before the first report.
+static unsigned reported_max_width = 0;
+static unsigned reported_max_height = 0;
 
 } // namespace
 
@@ -149,7 +152,16 @@ bool SetFrameTimeCallback(retro_frame_time_callback* cb) {
 }
 
 bool SetGeometry(retro_system_av_info* cb) {
-    return environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, cb);
+    const bool reported = reported_max_width != 0;
+    const bool grew = cb->geometry.max_width > reported_max_width ||
+                      cb->geometry.max_height > reported_max_height;
+    if (!reported || !grew) {
+        return environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, cb);
+    }
+    // SET_GEOMETRY cannot raise the maximum, so a larger frame needs a full update.
+    reported_max_width = cb->geometry.max_width;
+    reported_max_height = cb->geometry.max_height;
+    return environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, cb);
 }
 
 bool SetInputDescriptors(const retro_input_descriptor desc[]) {
@@ -311,8 +323,12 @@ void retro_get_system_av_info(struct retro_system_av_info* info) {
     auto geom = ComputeLayoutGeometry();
     info->geometry.base_width = geom.width;
     info->geometry.base_height = geom.height;
-    // Max must cover the largest possible layout (SideScreen at 10x = 7200).
-    info->geometry.max_width = (Core::kScreenBottomWidth + Core::kScreenTopWidth) * 10;
-    info->geometry.max_height = (Core::kScreenTopHeight + Core::kScreenBottomHeight) * 10;
+    // The frontend sizes its frame buffers from the maximum, so it covers the largest layout
+    // (SideScreen) at the current resolution only. SetGeometry raises it when needed.
+    const u32 scale = Settings::values.resolution_factor.GetValue();
+    LibRetro::reported_max_width = (Core::kScreenBottomWidth + Core::kScreenTopWidth) * scale;
+    LibRetro::reported_max_height = (Core::kScreenTopHeight + Core::kScreenBottomHeight) * scale;
+    info->geometry.max_width = LibRetro::reported_max_width;
+    info->geometry.max_height = LibRetro::reported_max_height;
     info->geometry.aspect_ratio = (float)geom.width / (float)geom.height;
 }
