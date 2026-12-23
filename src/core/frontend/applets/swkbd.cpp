@@ -6,7 +6,7 @@
 #include <cctype>
 #ifdef __EMSCRIPTEN__
 #include <cstdlib>
-extern "C" char* EmulatorJSShowKeyboard(const char* hint, int max_length, int password_mode);
+#include <emscripten/em_js.h>
 #endif
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -14,6 +14,33 @@ extern "C" char* EmulatorJSShowKeyboard(const char* hint, int max_length, int pa
 #include "core/core.h"
 #include "core/frontend/applets/swkbd.h"
 #include "core/hle/service/cfg/cfg.h"
+
+#ifdef __EMSCRIPTEN__
+// The prompt is a JS promise, so it is started here and polled: blocking on it would need Asyncify.
+EM_JS_DEPS(keyboard_prompt, "$UTF8ToString,$stringToNewUTF8");
+
+EM_JS(void, StartKeyboardPrompt, (const char* hint_ptr, int max_length), {
+    const hint = UTF8ToString(hint_ptr);
+    const request = {done : false, text : null};
+    Module.keyboardRequest = request;
+    const ask = Module.getInputText
+                    ? Module.getInputText({hint : hint, maxLength : max_length, password : false})
+                    : window.prompt(hint, "") || null;
+    Promise.resolve(ask)
+        .then(function(text) { request.text = typeof text === "string" ? text : null; })
+        .catch(function(error) { console.error("getInputText failed:", error); })
+        .finally(function() { request.done = true; });
+});
+
+// Returns 0 while the prompt is open, -1 when it was cancelled, else a malloc'd string.
+EM_JS(char*, TakeKeyboardPrompt, (), {
+    const request = Module.keyboardRequest;
+    if (!request || !request.done)
+        return 0;
+    Module.keyboardRequest = null;
+    return request.text === null ? -1 : stringToNewUTF8(request.text);
+});
+#endif
 
 namespace Frontend {
 
@@ -139,7 +166,7 @@ ValidationError SoftwareKeyboard::Finalize(const std::string& text, u8 button) {
     return ValidationError::None;
 }
 
-bool SoftwareKeyboard::DataReady() const {
+bool SoftwareKeyboard::DataReady() {
     return data_ready;
 }
 
@@ -154,15 +181,39 @@ void DefaultKeyboard::Execute(const Frontend::KeyboardConfig& config_) {
     SoftwareKeyboard::Execute(config_);
 
 #ifdef __EMSCRIPTEN__
-    const char* hint = this->config.hint_text.empty()
-                           ? "Enter text:"
-                           : this->config.hint_text.c_str();
-    const int max_length = static_cast<int>(this->config.max_text_length);
-    char* js_result = EmulatorJSShowKeyboard(hint, max_length, 0);
+    const char* hint =
+        this->config.hint_text.empty() ? "Enter text:" : this->config.hint_text.c_str();
+    StartKeyboardPrompt(hint, static_cast<int>(this->config.max_text_length));
+#else
+    auto cfg = Service::CFG::GetModule(system);
+    std::string username = Common::UTF16ToUTF8(cfg->GetUsername());
+    switch (this->config.button_config) {
+    case ButtonConfig::None:
+    case ButtonConfig::Single:
+        Finalize(username, 0);
+        break;
+    case ButtonConfig::Dual:
+        Finalize(username, 1);
+        break;
+    case ButtonConfig::Triple:
+        Finalize(username, 2);
+        break;
+    default:
+        UNREACHABLE();
+    }
+#endif
+}
 
-    const bool cancelled = js_result == nullptr;
+#ifdef __EMSCRIPTEN__
+bool DefaultKeyboard::DataReady() {
+    char* js_result = TakeKeyboardPrompt();
+    if (!js_result) {
+        return SoftwareKeyboard::DataReady();
+    }
+
+    const bool cancelled = js_result == reinterpret_cast<char*>(-1);
     std::string text = cancelled ? std::string{} : std::string{js_result};
-    if (js_result) {
+    if (!cancelled) {
         std::free(js_result);
     }
 
@@ -183,25 +234,9 @@ void DefaultKeyboard::Execute(const Frontend::KeyboardConfig& config_) {
         UNREACHABLE();
     }
     Finalize(text, cancelled ? cancel_button : ok_button);
-#else
-    auto cfg = Service::CFG::GetModule(system);
-    std::string username = Common::UTF16ToUTF8(cfg->GetUsername());
-    switch (this->config.button_config) {
-    case ButtonConfig::None:
-    case ButtonConfig::Single:
-        Finalize(username, 0);
-        break;
-    case ButtonConfig::Dual:
-        Finalize(username, 1);
-        break;
-    case ButtonConfig::Triple:
-        Finalize(username, 2);
-        break;
-    default:
-        UNREACHABLE();
-    }
-#endif
+    return SoftwareKeyboard::DataReady();
 }
+#endif
 
 void DefaultKeyboard::ShowError(const std::string& error) {
     LOG_ERROR(Applet_SWKBD, "Default keyboard text is unaccepted! error: {}", error);

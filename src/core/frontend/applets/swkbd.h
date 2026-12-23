@@ -103,7 +103,7 @@ public:
     /**
      * Whether the result data is ready to be received.
      */
-    bool DataReady() const;
+    virtual bool DataReady();
 
     /**
      * Receives the current result data stored in the applet, and clears the ready state.
@@ -152,6 +152,9 @@ public:
     explicit DefaultKeyboard(Core::System& system_);
     void Execute(const KeyboardConfig& config) override;
     void ShowError(const std::string& error) override;
+#ifdef __EMSCRIPTEN__
+    bool DataReady() override;
+#endif
 
 private:
     Core::System& system;
