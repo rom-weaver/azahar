@@ -30,7 +30,12 @@ using VideoCore::SurfaceType;
 using namespace Common::Literals;
 using namespace Pica::Shader::Generator;
 
+#if defined(__EMSCRIPTEN__)
+// Every byte here is held twice on the web, in the buffer and in its shadow copy.
+constexpr std::size_t VERTEX_BUFFER_SIZE = 8_MiB;
+#else
 constexpr std::size_t VERTEX_BUFFER_SIZE = 16_MiB;
+#endif
 constexpr std::size_t INDEX_BUFFER_SIZE = 2_MiB;
 constexpr std::size_t UNIFORM_BUFFER_SIZE = 8_MiB;
 constexpr std::size_t TEXTURE_BUFFER_SIZE = 2_MiB;
@@ -481,9 +486,16 @@ bool RasterizerOpenGL::SetupGeometryShader() {
 
 bool RasterizerOpenGL::AccelerateDrawBatch(bool is_indexed) {
 #if defined(__EMSCRIPTEN__)
-    (void)is_indexed;
-    return false;
-#else
+    // WebGL has no geometry shaders, so the quaternion fix-up that per-fragment lighting needs
+    // can only run on the CPU path.
+    // Small draws stay there too: the CPU shades them faster than the browser links a program.
+    constexpr u32 MIN_ACCELERATED_VERTICES = 128;
+    if (regs.pipeline.num_vertices < MIN_ACCELERATED_VERTICES ||
+        regs.pipeline.use_gs != Pica::PipelineRegs::UseGS::No || !regs.lighting.disable ||
+        !CanDrawVertexArrayOnWebGL(is_indexed)) {
+        return false;
+    }
+#endif
     if (regs.pipeline.use_gs != Pica::PipelineRegs::UseGS::No) {
         if (regs.pipeline.gs_config.mode != Pica::PipelineRegs::GSMode::Point) {
             return false;
@@ -502,8 +514,41 @@ bool RasterizerOpenGL::AccelerateDrawBatch(bool is_indexed) {
     }
 
     return Draw(true, is_indexed);
-#endif
 }
+
+#if defined(__EMSCRIPTEN__)
+bool RasterizerOpenGL::CanDrawVertexArrayOnWebGL(bool is_indexed) {
+    // WebGL rejects attributes whose offset or stride is not a multiple of the component size.
+    const auto& vertex_attributes = regs.pipeline.vertex_attributes;
+    for (const auto& loader : vertex_attributes.attribute_loaders) {
+        if (loader.component_count == 0 || loader.byte_count == 0) {
+            continue;
+        }
+        // The loaders are packed back to back, so each one must also keep the next one aligned.
+        if (loader.byte_count % sizeof(float) != 0) {
+            return false;
+        }
+    }
+
+    const auto info = AnalyzeVertexArray(is_indexed);
+    if (info.Invalid()) {
+        return true;
+    }
+    if (info.vs_input_size > VERTEX_BUFFER_SIZE) {
+        return false;
+    }
+    if (is_indexed) {
+        const bool index_u16 = regs.pipeline.index_array.format != 0;
+        // WebGL always treats the largest index as a primitive restart.
+        const u32 restart_index = index_u16 ? 0xFFFF : 0xFF;
+        if (info.vs_input_index_max - info.vs_input_index_min >= restart_index ||
+            regs.pipeline.num_vertices * (index_u16 ? 2 : 1) > INDEX_BUFFER_SIZE) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
 
 bool RasterizerOpenGL::AccelerateDrawBatchInternal(bool is_indexed) {
     const GLenum primitive_mode = MakePrimitiveMode(regs.pipeline.triangle_topology);
@@ -547,6 +592,26 @@ bool RasterizerOpenGL::AccelerateDrawBatchInternal(bool is_indexed) {
             memory.GetPhysicalPointer(regs.pipeline.vertex_attributes.GetPhysicalBaseAddress() +
                                       regs.pipeline.index_array.offset);
         std::tie(buffer_ptr, buffer_offset, std::ignore) = index_buffer.Map(index_buffer_size, 4);
+#if defined(__EMSCRIPTEN__)
+        // WebGL has no base vertex draws, so make the indices relative to the uploaded range.
+        const auto rebase = [&]<typename T>(const T* source) {
+            T* const target = reinterpret_cast<T*>(buffer_ptr);
+            const T base = static_cast<T>(vertex_array_info.vs_input_index_min);
+            for (u32 i = 0; i < regs.pipeline.num_vertices; ++i) {
+                target[i] = static_cast<T>(source[i] - base);
+            }
+        };
+        if (index_u16) {
+            rebase(reinterpret_cast<const u16*>(index_data));
+        } else {
+            rebase(index_data);
+        }
+        index_buffer.Unmap(index_buffer_size);
+
+        glDrawElements(primitive_mode, regs.pipeline.num_vertices,
+                       index_u16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE,
+                       reinterpret_cast<const void*>(buffer_offset));
+#else
         std::memcpy(buffer_ptr, index_data, index_buffer_size);
         index_buffer.Unmap(index_buffer_size);
 
@@ -556,6 +621,7 @@ bool RasterizerOpenGL::AccelerateDrawBatchInternal(bool is_indexed) {
                                       index_u16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE,
                                       reinterpret_cast<const void*>(buffer_offset),
                                       -static_cast<GLint>(vertex_array_info.vs_input_index_min));
+#endif
     } else {
         glDrawArrays(primitive_mode, 0, regs.pipeline.num_vertices);
     }

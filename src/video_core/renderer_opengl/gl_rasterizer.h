@@ -92,6 +92,11 @@ private:
     /// Internal implementation for AccelerateDrawBatch
     bool AccelerateDrawBatchInternal(bool is_indexed);
 
+#if defined(__EMSCRIPTEN__)
+    /// Whether WebGL can draw the current vertex array without the CPU vertex path
+    bool CanDrawVertexArrayOnWebGL(bool is_indexed);
+
+#endif
     /// Setup vertex array for AccelerateDrawBatch
     void SetupVertexArray(u8* array_ptr, GLintptr buffer_offset, GLuint vs_input_index_min,
                           GLuint vs_input_index_max);
