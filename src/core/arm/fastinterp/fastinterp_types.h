@@ -452,6 +452,39 @@ enum class Opcode : u16 {
     // inst_size and ticks are 0 (the following real instruction carries both).
     PcSetup,
 
+    // =========================================================================
+    // Condition prefix
+    // =========================================================================
+    // Stands in for any instruction whose condition is not AL. It checks the
+    // condition, then runs the real handler (DecodedInst::cond_opcode), so no
+    // other handler has to look at the condition.
+    Conditional,
+
+    // =========================================================================
+    // ALU with an operand 2 form known at decode
+    // =========================================================================
+    // Imm: operand 2 is dp.imm. Reg: operand 2 is regs[dp.rm], unshifted. Rd is
+    // never the PC. The generic opcodes keep every other form. The Imm and Reg
+    // form of each operation must stay in this order.
+    AndImm,
+    AndReg,
+    EorImm,
+    EorReg,
+    SubImm,
+    SubReg,
+    RsbImm,
+    RsbReg,
+    AddImm,
+    AddReg,
+    CmpImm,
+    CmpReg,
+    OrrImm,
+    OrrReg,
+    MovImm,
+    MovReg,
+    BicImm,
+    BicReg,
+
     OpcodeCount
 };
 
@@ -568,11 +601,17 @@ struct DecodedInst {
         u32 imm32;
     };
 
-    // Size in bytes of original instruction (4 for ARM, 2 or 4 for Thumb)
-    u8 inst_size;
+    // Size in bytes of original instruction (4 for ARM, 2 or 4 for Thumb, up to
+    // 12 when fused)
+    u16 inst_size : 4;
 
-    // Tick cost for this instruction (matches Dynarmic's variable tick model)
-    u8 ticks;
+    // Handler to run when the condition of an Opcode::Conditional passes
+    u16 cond_opcode : 12;
+
+    // Tick cost of the block up to and including this instruction (matches
+    // Dynarmic's variable tick model). Only the instruction that leaves the
+    // block reads it, so straight-line code keeps no running count.
+    u16 ticks;
 };
 
 static_assert(sizeof(DecodedInst) == 20, "DecodedInst should be 20 bytes");

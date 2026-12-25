@@ -94,6 +94,10 @@ private:
     /// (e.g. ADD Rd, PC, #imm -> Mov #computed; LDR literal -> LdrLit).
     static void FoldPcSources(DecodedInst& inst, u32 pipeline_pc);
 
+    /// Swap a fully decoded instruction's opcode for the most specific one that
+    /// fits: known operand 2 form, or Opcode::Conditional when it may not run
+    static void SpecializeOpcode(DecodedInst& inst);
+
     /// Check if a condition passes
     bool CheckCondition(u8 cond);
 

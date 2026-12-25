@@ -12,49 +12,42 @@
         u32 new_pc = state_.regs[15]; \
         state_.thumb_mode = new_pc & 1; \
         SET_PC(new_pc & ~1u); \
-        executed += inst->ticks; \
         goto chain; \
     } \
     ADVANCE_AND_DISPATCH(); \
 } while(0)
 
 handle_And: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     state_.regs[inst->rd] = state_.regs[inst->dp.rn] & op2;
     ALU_DISPATCH();
 }
 
 handle_Eor: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     state_.regs[inst->rd] = state_.regs[inst->dp.rn] ^ op2;
     ALU_DISPATCH();
 }
 
 handle_Sub: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     state_.regs[inst->rd] = state_.regs[inst->dp.rn] - op2;
     ALU_DISPATCH();
 }
 
 handle_Rsb: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     state_.regs[inst->rd] = op2 - state_.regs[inst->dp.rn];
     ALU_DISPATCH();
 }
 
 handle_Add: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     state_.regs[inst->rd] = state_.regs[inst->dp.rn] + op2;
     ALU_DISPATCH();
 }
 
 handle_Adc: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     u32 c = state_.lazy_flags.GetC() ? 1 : 0;
     state_.regs[inst->rd] = state_.regs[inst->dp.rn] + op2 + c;
@@ -62,7 +55,6 @@ handle_Adc: {
 }
 
 handle_Sbc: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     u32 c = state_.lazy_flags.GetC() ? 1 : 0;
     state_.regs[inst->rd] = state_.regs[inst->dp.rn] - op2 - (1 - c);
@@ -70,7 +62,6 @@ handle_Sbc: {
 }
 
 handle_Rsc: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     u32 c = state_.lazy_flags.GetC() ? 1 : 0;
     state_.regs[inst->rd] = op2 - state_.regs[inst->dp.rn] - (1 - c);
@@ -78,7 +69,6 @@ handle_Rsc: {
 }
 
 handle_Tst: {
-    CHECK_COND();
     const u32 old_nzcv = state_.lazy_flags.GetPacked();
     bool carry = (old_nzcv >> 29) & 1;
     u32 op2 = GetOp2(carry);
@@ -97,7 +87,6 @@ handle_Tst: {
 }
 
 handle_Teq: {
-    CHECK_COND();
     const u32 old_nzcv = state_.lazy_flags.GetPacked();
     bool carry = (old_nzcv >> 29) & 1;
     u32 op2 = GetOp2(carry);
@@ -116,7 +105,6 @@ handle_Teq: {
 }
 
 handle_Cmp: {
-    CHECK_COND();
     u32 op1 = state_.regs[inst->dp.rn];
     u32 op2 = GetOp2Fast();
 #ifdef __aarch64__
@@ -134,7 +122,6 @@ handle_Cmp: {
 }
 
 handle_Cmn: {
-    CHECK_COND();
     u32 op1 = state_.regs[inst->dp.rn];
     u32 op2 = GetOp2Fast();
 #ifdef __aarch64__
@@ -152,29 +139,69 @@ handle_Cmn: {
 }
 
 handle_Orr: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     state_.regs[inst->rd] = state_.regs[inst->dp.rn] | op2;
     ALU_DISPATCH();
 }
 
 handle_Mov: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     state_.regs[inst->rd] = op2;
     ALU_DISPATCH();
 }
 
 handle_Bic: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     state_.regs[inst->rd] = state_.regs[inst->dp.rn] & ~op2;
     ALU_DISPATCH();
 }
 
 handle_Mvn: {
-    CHECK_COND();
     u32 op2 = GetOp2Fast();
     state_.regs[inst->rd] = ~op2;
     ALU_DISPATCH();
+}
+
+// Operand 2 form known at decode, and Rd is not the PC (see SpecializeOpcode)
+#define ALU_IMM_REG(name, expr) \
+handle_##name##Imm: { \
+    const u32 op2 = inst->dp.imm; \
+    state_.regs[inst->rd] = (expr); \
+    DISPATCH(); \
+} \
+handle_##name##Reg: { \
+    const u32 op2 = state_.regs[inst->dp.rm]; \
+    state_.regs[inst->rd] = (expr); \
+    DISPATCH(); \
+}
+
+ALU_IMM_REG(And, state_.regs[inst->dp.rn] & op2)
+ALU_IMM_REG(Eor, state_.regs[inst->dp.rn] ^ op2)
+ALU_IMM_REG(Sub, state_.regs[inst->dp.rn] - op2)
+ALU_IMM_REG(Rsb, op2 - state_.regs[inst->dp.rn])
+ALU_IMM_REG(Add, state_.regs[inst->dp.rn] + op2)
+ALU_IMM_REG(Orr, state_.regs[inst->dp.rn] | op2)
+ALU_IMM_REG(Mov, op2)
+ALU_IMM_REG(Bic, state_.regs[inst->dp.rn] & ~op2)
+
+#undef ALU_IMM_REG
+
+handle_CmpImm: {
+    const u32 op1 = state_.regs[inst->dp.rn];
+    const u32 op2 = inst->dp.imm;
+    state_.lazy_flags.op = FlagOp::Cmp;
+    state_.lazy_flags.result = op1 - op2;
+    state_.lazy_flags.operand1 = op1;
+    state_.lazy_flags.operand2 = op2;
+    DISPATCH();
+}
+
+handle_CmpReg: {
+    const u32 op1 = state_.regs[inst->dp.rn];
+    const u32 op2 = state_.regs[inst->dp.rm];
+    state_.lazy_flags.op = FlagOp::Cmp;
+    state_.lazy_flags.result = op1 - op2;
+    state_.lazy_flags.operand1 = op1;
+    state_.lazy_flags.operand2 = op2;
+    DISPATCH();
 }

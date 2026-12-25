@@ -8,18 +8,13 @@
 //     doubleword (Ldrd, Strd), and block transfer (Ldm, Stm)
 
 handle_Ldr: {
-    CHECK_COND();
     // rn==15 is only reachable behind a PcSetup prefix (regs[15] = pipeline
     // PC): word literals fold to LdrLit at decode, and the Thumb byte/half
     // literal alignment is baked into the decoded offset.
     u32 addr = state_.regs[inst->ls.rn];
     s32 offset = inst->ls.offset;
     if (inst->ls.rm != 0xFF) {
-        offset = static_cast<s32>(ShiftNoCarry(state_.regs[inst->ls.rm], inst->ls.shift_type,
-                                                inst->ls.shift_imm));
-        if (!(inst->ls.flags & 0x01)) {
-            offset = -offset; // U==0 => subtract register offset
-        }
+        offset = GetLsOffset(inst);
     }
 
     u32 effective_addr;
@@ -38,7 +33,6 @@ handle_Ldr: {
     }
 
     state_.regs[inst->rd] = MemRead32(effective_addr);
-    executed += inst->ticks;
 
     // If destination is PC, it's a branch
     if (inst->rd == 15) {
@@ -48,20 +42,14 @@ handle_Ldr: {
         goto chain;
     }
 
-    SET_PC(GET_PC() + inst->inst_size);
     DISPATCH();
 }
 
 handle_LdrB: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->ls.rn];
     s32 offset = inst->ls.offset;
     if (inst->ls.rm != 0xFF) {
-        offset = static_cast<s32>(ShiftNoCarry(state_.regs[inst->ls.rm], inst->ls.shift_type,
-                                                inst->ls.shift_imm));
-        if (!(inst->ls.flags & 0x01)) {
-            offset = -offset; // U==0 => subtract register offset
-        }
+        offset = GetLsOffset(inst);
     }
 
     u32 effective_addr;
@@ -84,7 +72,6 @@ handle_LdrB: {
 }
 
 handle_LdrH: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->ls.rn];
     s32 offset = inst->ls.offset;
     if (inst->ls.rm != 0xFF) {
@@ -114,7 +101,6 @@ handle_LdrH: {
 }
 
 handle_LdrSB: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->ls.rn];
     s32 offset = inst->ls.offset;
     if (inst->ls.rm != 0xFF) {
@@ -144,7 +130,6 @@ handle_LdrSB: {
 }
 
 handle_LdrSH: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->ls.rn];
     s32 offset = inst->ls.offset;
     if (inst->ls.rm != 0xFF) {
@@ -174,15 +159,10 @@ handle_LdrSH: {
 }
 
 handle_Str: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->ls.rn];
     s32 offset = inst->ls.offset;
     if (inst->ls.rm != 0xFF) {
-        offset = static_cast<s32>(ShiftNoCarry(state_.regs[inst->ls.rm], inst->ls.shift_type,
-                                                inst->ls.shift_imm));
-        if (!(inst->ls.flags & 0x01)) {
-            offset = -offset; // U==0 => subtract register offset
-        }
+        offset = GetLsOffset(inst);
     }
 
     u32 effective_addr;
@@ -205,15 +185,10 @@ handle_Str: {
 }
 
 handle_StrB: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->ls.rn];
     s32 offset = inst->ls.offset;
     if (inst->ls.rm != 0xFF) {
-        offset = static_cast<s32>(ShiftNoCarry(state_.regs[inst->ls.rm], inst->ls.shift_type,
-                                                inst->ls.shift_imm));
-        if (!(inst->ls.flags & 0x01)) {
-            offset = -offset; // U==0 => subtract register offset
-        }
+        offset = GetLsOffset(inst);
     }
 
     u32 effective_addr;
@@ -236,7 +211,6 @@ handle_StrB: {
 }
 
 handle_StrH: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->ls.rn];
     s32 offset = inst->ls.offset;
     if (inst->ls.rm != 0xFF) {
@@ -269,31 +243,26 @@ handle_StrH: {
 // immediate offset, rd != 15, rn != 15)
 
 handle_LdrImm: {
-    CHECK_COND();
     MEM_READ32(state_.regs[inst->ls.rn] + inst->ls.offset, state_.regs[inst->rd]);
     ADVANCE_AND_DISPATCH();
 }
 
 handle_StrImm: {
-    CHECK_COND();
     MEM_WRITE32(state_.regs[inst->ls.rn] + inst->ls.offset, state_.regs[inst->rd]);
     ADVANCE_AND_DISPATCH();
 }
 
 handle_LdrBImm: {
-    CHECK_COND();
     MEM_READ8(state_.regs[inst->ls.rn] + inst->ls.offset, state_.regs[inst->rd]);
     ADVANCE_AND_DISPATCH();
 }
 
 handle_StrBImm: {
-    CHECK_COND();
     MEM_WRITE8(state_.regs[inst->ls.rn] + inst->ls.offset, state_.regs[inst->rd]);
     ADVANCE_AND_DISPATCH();
 }
 
 handle_LdrHImm: {
-    CHECK_COND();
     u16 val;
     MEM_READ16(state_.regs[inst->ls.rn] + inst->ls.offset, val);
     state_.regs[inst->rd] = val; // zero-extend (matches generic LdrH)
@@ -301,7 +270,6 @@ handle_LdrHImm: {
 }
 
 handle_StrHImm: {
-    CHECK_COND();
     MEM_WRITE16(state_.regs[inst->ls.rn] + inst->ls.offset, state_.regs[inst->rd]);
     ADVANCE_AND_DISPATCH();
 }
@@ -310,17 +278,14 @@ handle_StrHImm: {
 // precomputed at decode from the pipeline-adjusted PC. rd==15 is a branch
 // (ARM jump tables use LDR PC, [PC, #imm]).
 handle_LdrLit: {
-    CHECK_COND();
     u32 value;
     MEM_READ32(static_cast<u32>(inst->ls.offset), value);
     state_.regs[inst->rd] = value;
-    executed += inst->ticks;
     if (inst->rd == 15) {
         state_.thumb_mode = value & 1;
         SET_PC(value & ~1u);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->inst_size);
     DISPATCH();
 }
 
@@ -329,7 +294,6 @@ handle_LdrLit: {
 // ----------------------------------------------------------------------------
 
 handle_Ldrd: {
-    CHECK_COND();
     // rn==15 (LDRD literal) arrives behind a PcSetup prefix with the
     // alignment baked into the decoded offset
     u32 addr = state_.regs[inst->ls.rn];
@@ -356,7 +320,6 @@ handle_Ldrd: {
     }
     state_.regs[inst->rd] = MemRead32(effective_addr);
     state_.regs[inst->ls.rt2] = MemRead32(effective_addr + 4);
-    executed += inst->ticks;
     // If Rt2 == PC it's a branch (decode rejects this; kept for safety)
     if (inst->ls.rt2 == 15) {
         u32 new_pc = state_.regs[15];
@@ -364,12 +327,10 @@ handle_Ldrd: {
         SET_PC(new_pc & ~1u);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->inst_size);
     DISPATCH();
 }
 
 handle_Strd: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->ls.rn];
     s32 offset = inst->ls.offset;
     if (inst->ls.rm != 0xFF) {
@@ -402,7 +363,6 @@ handle_Strd: {
 // ----------------------------------------------------------------------------
 
 handle_Ldm: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->lsm.rn];
     u16 reg_list = inst->lsm.reg_list;
     bool writeback = (inst->lsm.flags & 0x01) != 0;  // W bit (bit 0)
@@ -440,7 +400,6 @@ handle_Ldm: {
         state_.regs[inst->lsm.rn] = addr + inst->lsm.wb_delta;
     }
 
-    executed += inst->ticks;
 
     // If PC was loaded, it's a branch - don't advance PC, end block
     if (reg_list & (1 << 15)) {
@@ -451,12 +410,10 @@ handle_Ldm: {
         goto chain;
     }
 
-    SET_PC(GET_PC() + inst->inst_size);
     DISPATCH();
 }
 
 handle_Stm: {
-    CHECK_COND();
     u32 addr = state_.regs[inst->lsm.rn];
     u16 reg_list = inst->lsm.reg_list;
     bool writeback = (inst->lsm.flags & 0x01) != 0;  // W bit (bit 0)
