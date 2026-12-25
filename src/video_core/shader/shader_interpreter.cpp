@@ -3,9 +3,10 @@
 // Refer to the misc/licenses/gplv2.txt file included.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <numeric>
-#include <boost/circular_buffer.hpp>
 #include <boost/container/static_vector.hpp>
 #include <nihstro/shader_bytecode.h>
 #include "common/assert.h"
@@ -31,6 +32,40 @@ struct IfStackElement {
     u32 end_address;
 };
 
+/// A fixed-capacity stack that, like boost::circular_buffer, drops its oldest
+/// entry when pushed while full. It lives on the C stack: the interpreter runs
+/// once per vertex, and three heap allocations per run were a large part of
+/// its cost, more so where malloc takes a lock (Emscripten with threads).
+template <typename T, std::size_t Capacity>
+class RingStack {
+public:
+    void push_back(const T& value) {
+        items[(first + count) % Capacity] = value;
+        if (count == Capacity) {
+            first = (first + 1) % Capacity;
+        } else {
+            ++count;
+        }
+    }
+    void pop_back() {
+        --count;
+    }
+    T& back() {
+        return items[(first + count - 1) % Capacity];
+    }
+    bool empty() const {
+        return count == 0;
+    }
+    std::size_t size() const {
+        return count;
+    }
+
+private:
+    std::array<T, Capacity> items{};
+    std::size_t first = 0;
+    std::size_t count = 0;
+};
+
 struct CallStackElement {
     u32 end_address;
     u32 return_address;
@@ -47,9 +82,9 @@ struct LoopStackElement {
 template <bool Debug>
 static void RunInterpreter(const ShaderSetup& setup, ShaderUnit& state,
                            DebugData<Debug>& debug_data, unsigned entry_point) {
-    boost::circular_buffer<IfStackElement> if_stack(8);
-    boost::circular_buffer<CallStackElement> call_stack(4);
-    boost::circular_buffer<LoopStackElement> loop_stack(4);
+    RingStack<IfStackElement, 8> if_stack;
+    RingStack<CallStackElement, 4> call_stack;
+    RingStack<LoopStackElement, 4> loop_stack;
     u32 program_counter = entry_point;
 
     const auto do_if = [&](Instruction instr, bool condition) {
