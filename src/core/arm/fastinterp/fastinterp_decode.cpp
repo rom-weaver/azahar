@@ -741,9 +741,16 @@ Opcode AluImmForm(Opcode op) {
 /// Opcodes that take no condition from DecodedInst::cond: the synthetic ones,
 /// and Thumb and fused ones, which use it for their own branch or not at all
 bool IgnoresCondition(Opcode op) {
-    return op == Opcode::Invalid || op == Opcode::Nop || op == Opcode::EndBlock ||
-           op == Opcode::PcSetup || op == Opcode::Clrex ||
-           (op >= Opcode::ThumbLslImm && op <= Opcode::ThumbUnrolledCmpLoop);
+    switch (op) {
+    case Opcode::Invalid:
+    case Opcode::Nop:
+    case Opcode::EndBlock:
+    case Opcode::PcSetup:
+    case Opcode::Clrex:
+        return true;
+    default:
+        return op >= Opcode::ThumbLslImm && op <= Opcode::ThumbUnrolledCmpLoop;
+    }
 }
 
 } // namespace
@@ -1270,7 +1277,6 @@ bool ARM_FastInterp::TryFuseArm(DecodedInst& inst, u32 pc) {
         inst.fused.branch_cond = branch_cond;
         inst.fused.imm = fused_imm;
         inst.fused.branch_target = pc + 12 + offset;
-        inst.fused.combined_size = 8;
         inst.inst_size = 8;
         fusion_stats_.fusions_applied++;
         fusion_stats_.*p.counter += 1;
@@ -1311,7 +1317,6 @@ bool ARM_FastInterp::TryFuseArm(DecodedInst& inst, u32 pc) {
         inst.fused.branch_cond = branch_cond;
         inst.fused.imm = add_imm;
         inst.fused.branch_target = pc + 16 + offset;
-        inst.fused.combined_size = 12;
         inst.inst_size = 12;
         fusion_stats_.fusions_applied++;
         fusion_stats_.add_cmp_bcc_fusions++;
@@ -1344,7 +1349,6 @@ bool ARM_FastInterp::TryFuseThumb(DecodedInst& inst, u32 pc) {
         inst.fused.branch_cond = branch_cond;
         inst.fused.imm = imm;
         inst.fused.branch_target = pc + 6 + offset;
-        inst.fused.combined_size = 4;
         inst.inst_size = 4;
         fusion_stats_.fusions_applied++;
         fusion_stats_.thumb_fusions++;

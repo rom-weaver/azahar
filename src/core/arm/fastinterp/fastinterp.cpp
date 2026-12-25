@@ -818,7 +818,9 @@ chain:
     if (chain_count < MAX_CHAINS) {
         const u32 next_pc = local_pc;
         const auto matches = [this, next_pc](const BasicBlock* target) {
-            return target && target->start_pc == next_pc && target->IsThumb() == state_.thumb_mode;
+            // An invalidated block keeps its start_pc but has no instructions
+            return target && target->inst_count != 0 && target->start_pc == next_pc &&
+                   target->IsThumb() == state_.thumb_mode;
         };
 
         BasicBlock* next;
@@ -833,10 +835,10 @@ chain:
             next = cache_.Lookup(next_pc);
             if (!matches(next)) {
                 next = nullptr;
-            } else if (!block->chain_targets[0]) {
-                block->chain_targets[0] = next;
             } else {
-                block->chain_targets[1] = next;
+                const BasicBlock* first = block->chain_targets[0];
+                const bool first_is_free = !first || first->inst_count == 0;
+                block->chain_targets[first_is_free ? 0 : 1] = next;
             }
         }
 

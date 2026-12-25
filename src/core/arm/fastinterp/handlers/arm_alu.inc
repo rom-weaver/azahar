@@ -186,22 +186,18 @@ ALU_IMM_REG(Bic, state_.regs[inst->dp.rn] & ~op2)
 
 #undef ALU_IMM_REG
 
-handle_CmpImm: {
-    const u32 op1 = state_.regs[inst->dp.rn];
-    const u32 op2 = inst->dp.imm;
-    state_.lazy_flags.op = FlagOp::Cmp;
-    state_.lazy_flags.result = op1 - op2;
-    state_.lazy_flags.operand1 = op1;
-    state_.lazy_flags.operand2 = op2;
-    DISPATCH();
+#define CMP_FORM(form, operand2_expr) \
+handle_Cmp##form: { \
+    const u32 op1 = state_.regs[inst->dp.rn]; \
+    const u32 op2 = (operand2_expr); \
+    state_.lazy_flags.op = FlagOp::Cmp; \
+    state_.lazy_flags.result = op1 - op2; \
+    state_.lazy_flags.operand1 = op1; \
+    state_.lazy_flags.operand2 = op2; \
+    DISPATCH(); \
 }
 
-handle_CmpReg: {
-    const u32 op1 = state_.regs[inst->dp.rn];
-    const u32 op2 = state_.regs[inst->dp.rm];
-    state_.lazy_flags.op = FlagOp::Cmp;
-    state_.lazy_flags.result = op1 - op2;
-    state_.lazy_flags.operand1 = op1;
-    state_.lazy_flags.operand2 = op2;
-    DISPATCH();
-}
+CMP_FORM(Imm, inst->dp.imm)
+CMP_FORM(Reg, state_.regs[inst->dp.rm])
+
+#undef CMP_FORM

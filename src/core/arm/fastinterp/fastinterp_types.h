@@ -455,9 +455,9 @@ enum class Opcode : u16 {
     // =========================================================================
     // Condition prefix
     // =========================================================================
-    // Stands in for any instruction whose condition is not AL. It checks the
+    // Stands in for any ARM instruction whose condition is not AL. It checks the
     // condition, then runs the real handler (DecodedInst::cond_opcode), so no
-    // other handler has to look at the condition.
+    // ARM handler has to look at the condition. Thumb B<cond> checks its own.
     Conditional,
 
     // =========================================================================
@@ -592,7 +592,6 @@ struct DecodedInst {
             u8 rn; // First operand register (for SUBS/CMP)
             u8 rm; // Second operand register (0xFF=imm no rotation, 0xFE=imm with rotation)
             u8 branch_cond;    // Condition for the branch (0=EQ, 1=NE, etc.)
-            u8 combined_size;  // Total size of fused instructions in bytes
             u32 imm;           // Immediate operand (for SUBS Rd,Rn,#imm or CMP Rn,#imm)
             u32 branch_target; // Absolute taken-branch target (precomputed at decode)
         } fused;
