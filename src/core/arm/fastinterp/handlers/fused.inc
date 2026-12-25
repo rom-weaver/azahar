@@ -5,7 +5,8 @@
 // Fused compare/test + branch handlers, plus the unrolled tight-loop handlers
 // that ReoptimizeHotBlock generates. Branch conditions are checked with
 // CondPassed() (COND_LUT, fastinterp_flags.h) against a packed NZCV word.
-// No CHECK_COND: TryFuseArm/TryFuseThumb only fuse cond==AL instructions.
+// They always end their block, so a branch not taken goes straight to its end.
+// No condition of their own: TryFuseArm/TryFuseThumb only fuse cond==AL instructions.
 
 handle_FusedSubsBcc: {
     // SUBS Rd, Rn, #imm; B<cond> label
@@ -13,7 +14,6 @@ handle_FusedSubsBcc: {
     u32 op2 = inst->fused.imm;
     u32 result = op1 - op2;
     state_.regs[inst->rd] = result;
-    executed += inst->ticks;
 
     // Fast path for NE (most common loop condition) - avoid flag computation
     if (inst->fused.branch_cond == 1) {
@@ -26,8 +26,7 @@ handle_FusedSubsBcc: {
             SET_PC(inst->fused.branch_target);
             goto chain;
         }
-        SET_PC(GET_PC() + inst->fused.combined_size);
-        DISPATCH();
+        goto handle_EndBlock;
     }
 
     const u32 n = result >> 31;
@@ -42,8 +41,7 @@ handle_FusedSubsBcc: {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_FusedSubsRegBcc: {
@@ -52,7 +50,6 @@ handle_FusedSubsRegBcc: {
     u32 op2 = state_.regs[inst->fused.rm];
     u32 result = op1 - op2;
     state_.regs[inst->rd] = result;
-    executed += inst->ticks;
 
     if (inst->fused.branch_cond == 1) {
         state_.lazy_flags.op = FlagOp::Sub;
@@ -63,8 +60,7 @@ handle_FusedSubsRegBcc: {
             SET_PC(inst->fused.branch_target);
             goto chain;
         }
-        SET_PC(GET_PC() + inst->fused.combined_size);
-        DISPATCH();
+        goto handle_EndBlock;
     }
 
     const u32 n = result >> 31;
@@ -79,8 +75,7 @@ handle_FusedSubsRegBcc: {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_FusedCmpBcc: {
@@ -107,14 +102,12 @@ handle_FusedCmpBcc: {
     const bool take_branch = CondPassed(inst->fused.branch_cond, nzcv);
 #endif
 
-    executed += inst->ticks;
 
     if (take_branch) {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_FusedCmpRegBcc: {
@@ -141,14 +134,12 @@ handle_FusedCmpRegBcc: {
     const bool take_branch = CondPassed(inst->fused.branch_cond, nzcv);
 #endif
 
-    executed += inst->ticks;
 
     if (take_branch) {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_ThumbFusedSubsBcc: {
@@ -157,7 +148,6 @@ handle_ThumbFusedSubsBcc: {
     u32 op2 = inst->fused.imm;
     u32 result = op1 - op2;
     state_.regs[inst->rd] = result;
-    executed += inst->ticks;
 
     if (inst->fused.branch_cond == 1) {
         state_.lazy_flags.op = FlagOp::Sub;
@@ -168,8 +158,7 @@ handle_ThumbFusedSubsBcc: {
             SET_PC(inst->fused.branch_target);
             goto chain;
         }
-        SET_PC(GET_PC() + inst->fused.combined_size);
-        DISPATCH();
+        goto handle_EndBlock;
     }
 
     const u32 n = result >> 31;
@@ -184,8 +173,7 @@ handle_ThumbFusedSubsBcc: {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_ThumbFusedCmpBcc: {
@@ -212,14 +200,12 @@ handle_ThumbFusedCmpBcc: {
     const bool take_branch = CondPassed(inst->fused.branch_cond, nzcv);
 #endif
 
-    executed += inst->ticks;
 
     if (take_branch) {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_ThumbFusedCmpRegBcc: {
@@ -232,7 +218,6 @@ handle_ThumbFusedCmpRegBcc: {
     u32 take_branch, nzcv;
     ARM64_CMP_COND(op1, op2, inst->fused.branch_cond, take_branch, nzcv);
     state_.lazy_flags.SetPacked(nzcv);
-    executed += inst->ticks;
 #else
     u32 result = op1 - op2;
 
@@ -242,13 +227,11 @@ handle_ThumbFusedCmpRegBcc: {
         state_.lazy_flags.result = result;
         state_.lazy_flags.operand1 = op1;
         state_.lazy_flags.operand2 = op2;
-        executed += inst->ticks;
         if (result != 0) {
             SET_PC(inst->fused.branch_target);
             goto chain;
         }
-        SET_PC(GET_PC() + inst->fused.combined_size);
-        DISPATCH();
+        goto handle_EndBlock;
     }
 
     const u32 n = result >> 31;
@@ -258,7 +241,6 @@ handle_ThumbFusedCmpRegBcc: {
     const u32 nzcv = (n << 31) | (z << 30) | (c << 29) | (v << 28);
 
     state_.lazy_flags.SetPacked(nzcv);
-    executed += inst->ticks;
 
     const bool take_branch = CondPassed(inst->fused.branch_cond, nzcv);
 #endif
@@ -267,8 +249,7 @@ handle_ThumbFusedCmpRegBcc: {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_FusedTstBcc: {
@@ -287,14 +268,12 @@ handle_FusedTstBcc: {
     const u32 nzcv = (n << 31) | (z << 30) | (c << 29) | (old_nzcv & (1u << 28));
 
     state_.lazy_flags.SetPacked(nzcv);
-    executed += inst->ticks;
 
     if (CondPassed(inst->fused.branch_cond, nzcv)) {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_FusedTstRegBcc: {
@@ -309,14 +288,12 @@ handle_FusedTstRegBcc: {
     const u32 nzcv = (n << 31) | (z << 30) | (old_nzcv & 0x30000000u);
 
     state_.lazy_flags.SetPacked(nzcv);
-    executed += inst->ticks;
 
     if (CondPassed(inst->fused.branch_cond, nzcv)) {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_FusedTeqBcc: {
@@ -333,14 +310,12 @@ handle_FusedTeqBcc: {
     const u32 nzcv = (n << 31) | (z << 30) | (c << 29) | (old_nzcv & (1u << 28));
 
     state_.lazy_flags.SetPacked(nzcv);
-    executed += inst->ticks;
 
     if (CondPassed(inst->fused.branch_cond, nzcv)) {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_FusedTeqRegBcc: {
@@ -355,14 +330,12 @@ handle_FusedTeqRegBcc: {
     const u32 nzcv = (n << 31) | (z << 30) | (old_nzcv & 0x30000000u);
 
     state_.lazy_flags.SetPacked(nzcv);
-    executed += inst->ticks;
 
     if (CondPassed(inst->fused.branch_cond, nzcv)) {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_ThumbFusedTstBcc: {
@@ -377,7 +350,6 @@ handle_ThumbFusedTstBcc: {
     const u32 nzcv = (n << 31) | (z << 30) | (old_nzcv & 0x30000000u);
 
     state_.lazy_flags.SetPacked(nzcv);
-    executed += inst->ticks;
 
     // Fast path for EQ (common for bit testing)
     if (inst->fused.branch_cond == 0) {
@@ -385,8 +357,7 @@ handle_ThumbFusedTstBcc: {
             SET_PC(inst->fused.branch_target);
             goto chain;
         }
-        SET_PC(GET_PC() + inst->fused.combined_size);
-        DISPATCH();
+        goto handle_EndBlock;
     }
 
     if (inst->fused.branch_cond == 1) {
@@ -394,16 +365,14 @@ handle_ThumbFusedTstBcc: {
             SET_PC(inst->fused.branch_target);
             goto chain;
         }
-        SET_PC(GET_PC() + inst->fused.combined_size);
-        DISPATCH();
+        goto handle_EndBlock;
     }
 
     if (CondPassed(inst->fused.branch_cond, nzcv)) {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_FusedAddCmpBcc: {
@@ -425,13 +394,11 @@ handle_FusedAddCmpBcc: {
         state_.lazy_flags.result = cmp_result;
         state_.lazy_flags.operand1 = op1;
         state_.lazy_flags.operand2 = op2;
-        executed += inst->ticks;
         if (n != v) {
             SET_PC(inst->fused.branch_target);
             goto chain;
         }
-        SET_PC(GET_PC() + inst->fused.combined_size);
-        DISPATCH();
+        goto handle_EndBlock;
     }
 
     const u32 n = cmp_result >> 31;
@@ -441,14 +408,12 @@ handle_FusedAddCmpBcc: {
     const u32 nzcv = (n << 31) | (z << 30) | (c << 29) | (v << 28);
 
     state_.lazy_flags.SetPacked(nzcv);
-    executed += inst->ticks;
 
     if (CondPassed(inst->fused.branch_cond, nzcv)) {
         SET_PC(inst->fused.branch_target);
         goto chain;
     }
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 // ============================================================================
@@ -487,7 +452,8 @@ handle_ThumbUnrolledSubsLoop: {
     }
 
     state_.regs[rd] = value;
-    executed += iterations * inst->ticks;  // inst->ticks = per-iteration tick cost
+    // inst->ticks = per-iteration tick cost; the block exit adds one more
+    executed += (iterations - 1) * inst->ticks;
 
     state_.lazy_flags.op = FlagOp::Sub;
     state_.lazy_flags.result = value;
@@ -500,8 +466,7 @@ handle_ThumbUnrolledSubsLoop: {
     }
 
     // Loop finished - advance past the fused instruction
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_ArmUnrolledSubsLoop: {
@@ -542,7 +507,7 @@ handle_ArmUnrolledSubsLoop: {
         iterations = 1;
     }
 
-    executed += iterations * inst->ticks;
+    executed += (iterations - 1) * inst->ticks;
 
     state_.lazy_flags.op = FlagOp::Sub;
     state_.lazy_flags.result = value;
@@ -554,8 +519,7 @@ handle_ArmUnrolledSubsLoop: {
         goto chain;
     }
 
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }
 
 handle_ThumbUnrolledCmpLoop: {
@@ -573,13 +537,11 @@ handle_ThumbUnrolledCmpLoop: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = op2;
 
-    executed += inst->ticks;
 
     if (result != 0) {
         // Still not equal: re-enter this block via chain, skipping Run()
         goto chain;
     }
 
-    SET_PC(GET_PC() + inst->fused.combined_size);
-    DISPATCH();
+    goto handle_EndBlock;
 }

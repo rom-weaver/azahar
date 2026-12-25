@@ -706,7 +706,71 @@ u32 EliminateDeadFlags(BasicBlock* block) {
     return eliminated;
 }
 
+// ============================================================================
+// Opcode specialization
+// ============================================================================
+// Runs last, on fully decoded instructions, so every earlier pass only sees the
+// generic opcodes.
+
+/// The Imm form of a generic ALU opcode (the Reg form follows it), or Invalid
+Opcode AluImmForm(Opcode op) {
+    switch (op) {
+    case Opcode::And:
+        return Opcode::AndImm;
+    case Opcode::Eor:
+        return Opcode::EorImm;
+    case Opcode::Sub:
+        return Opcode::SubImm;
+    case Opcode::Rsb:
+        return Opcode::RsbImm;
+    case Opcode::Add:
+        return Opcode::AddImm;
+    case Opcode::Cmp:
+        return Opcode::CmpImm;
+    case Opcode::Orr:
+        return Opcode::OrrImm;
+    case Opcode::Mov:
+        return Opcode::MovImm;
+    case Opcode::Bic:
+        return Opcode::BicImm;
+    default:
+        return Opcode::Invalid;
+    }
+}
+
+/// Opcodes that take no condition from DecodedInst::cond: the synthetic ones,
+/// and Thumb and fused ones, which use it for their own branch or not at all
+bool IgnoresCondition(Opcode op) {
+    switch (op) {
+    case Opcode::Invalid:
+    case Opcode::Nop:
+    case Opcode::EndBlock:
+    case Opcode::PcSetup:
+    case Opcode::Clrex:
+        return true;
+    default:
+        return op >= Opcode::ThumbLslImm && op <= Opcode::ThumbUnrolledCmpLoop;
+    }
+}
+
 } // namespace
+
+void ARM_FastInterp::SpecializeOpcode(DecodedInst& inst) {
+    const Opcode imm_form = AluImmForm(inst.opcode);
+    if (imm_form != Opcode::Invalid && inst.rd != 15) {
+        if (inst.dp.rm == 0xFF) {
+            inst.opcode = imm_form;
+        } else if (inst.dp.rs == 0xFF && inst.dp.shift_type == ShiftType::LSL &&
+                   inst.dp.shift_imm == 0) {
+            inst.opcode = static_cast<Opcode>(static_cast<u16>(imm_form) + 1);
+        }
+    }
+    // 0xE is AL; 0xF, the unconditional space, always passes too
+    if (inst.cond < 0xE && !IgnoresCondition(inst.opcode)) {
+        inst.cond_opcode = static_cast<u16>(inst.opcode);
+        inst.opcode = Opcode::Conditional;
+    }
+}
 
 // ============================================================================
 // PC-source elimination
@@ -1213,7 +1277,6 @@ bool ARM_FastInterp::TryFuseArm(DecodedInst& inst, u32 pc) {
         inst.fused.branch_cond = branch_cond;
         inst.fused.imm = fused_imm;
         inst.fused.branch_target = pc + 12 + offset;
-        inst.fused.combined_size = 8;
         inst.inst_size = 8;
         fusion_stats_.fusions_applied++;
         fusion_stats_.*p.counter += 1;
@@ -1254,7 +1317,6 @@ bool ARM_FastInterp::TryFuseArm(DecodedInst& inst, u32 pc) {
         inst.fused.branch_cond = branch_cond;
         inst.fused.imm = add_imm;
         inst.fused.branch_target = pc + 16 + offset;
-        inst.fused.combined_size = 12;
         inst.inst_size = 12;
         fusion_stats_.fusions_applied++;
         fusion_stats_.add_cmp_bcc_fusions++;
@@ -1287,7 +1349,6 @@ bool ARM_FastInterp::TryFuseThumb(DecodedInst& inst, u32 pc) {
         inst.fused.branch_cond = branch_cond;
         inst.fused.imm = imm;
         inst.fused.branch_target = pc + 6 + offset;
-        inst.fused.combined_size = 4;
         inst.inst_size = 4;
         fusion_stats_.fusions_applied++;
         fusion_stats_.thumb_fusions++;
@@ -1302,7 +1363,7 @@ bool ARM_FastInterp::TryFuseThumb(DecodedInst& inst, u32 pc) {
 void ARM_FastInterp::DecodeBlockInto(BasicBlock* block, u32 pc) {
     block->SetThumb(state_.thumb_mode);
     block->inst_count = 0; // Reset before decoding (critical for re-decode on mode change)
-    block->chain_target = nullptr;
+    block->chain_targets = {};
     fusion_stats_.blocks_decoded++;
 
     u32 current_pc = pc;
@@ -1336,6 +1397,9 @@ void ARM_FastInterp::DecodeBlockInto(BasicBlock* block, u32 pc) {
     // EndBlock terminator appended below (DISPATCH has no bounds check).
     while (!end_block && block->inst_count < MAX_BLOCK_SIZE - 1) {
         DecodedInst& inst = block->instructions[block->inst_count];
+        // Not every decoder sets every field, and what a slot held before must not
+        // matter: VMRS leaves rd alone, and a stale 15 there would end the block
+        std::memset(&inst, 0, sizeof(inst));
 
         if (state_.thumb_mode) {
             u16 thumb_inst = ReadMemory16(current_pc);
@@ -1423,34 +1487,44 @@ void ARM_FastInterp::DecodeBlockInto(BasicBlock* block, u32 pc) {
     // instructions and can't be described by one raw word, so ComputeTicks handles those.
     bool is_thumb = state_.thumb_mode;
     u32 tick_addr = pc;
+    u16 total_ticks = 0;
     for (u16 i = 0; i < block->inst_count; i++) {
         DecodedInst& inst = block->instructions[i];
         if (inst.opcode == Opcode::PcSetup) {
-            inst.ticks = 0; // PcSetup prefix: zero guest instructions (the real
-                            // instruction in the next slot carries the cost)
+            // PcSetup prefix: zero guest instructions (the real instruction in
+            // the next slot carries the cost)
+        } else if (inst.opcode == Opcode::Invalid) {
+            // Never executes, so it costs nothing. Its handler has to know its PC.
+            inst.imm32 = tick_addr;
         } else if (IsFusedOrUnrolled(inst.opcode)) {
-            inst.ticks = ComputeTicks(inst, is_thumb);
+            total_ticks += ComputeTicks(inst, is_thumb);
         } else if (is_thumb) {
-            inst.ticks = 1; // canonical: every Thumb instruction is 1 tick
+            total_ticks += 1; // canonical: every Thumb instruction is 1 tick
         } else {
-            inst.ticks = static_cast<u8>(Core::TicksForInstruction(false, ReadMemory32(tick_addr)));
+            total_ticks +=
+                static_cast<u16>(Core::TicksForInstruction(false, ReadMemory32(tick_addr)));
         }
+        inst.ticks = total_ticks;
         tick_addr += inst.inst_size;
     }
 
     fusion_stats_.dead_flags_eliminated += EliminateDeadFlags(block);
+    for (u16 i = 0; i < block->inst_count; i++) {
+        SpecializeOpcode(block->instructions[i]);
+    }
 
     // Append the EndBlock terminator. Every block gets one - conditional
     // block-enders (Bcc, fused not-taken paths, conditional Bx, ...) DISPATCH on
     // their not-taken path, and DISPATCH has no bounds check. The terminator
     // is not counted in inst_count and does not affect end_pc, so the tick loop
-    // and EliminateDeadFlags above never see it (its inst_size and ticks are 0).
+    // and EliminateDeadFlags above never see it (its inst_size is 0).
     // The decode loop capped real instructions at MAX_BLOCK_SIZE - 1, so this
     // slot always exists.
     DecodedInst& term = block->instructions[block->inst_count];
     std::memset(&term, 0, sizeof(term));
     term.opcode = Opcode::EndBlock;
     term.cond = 0xE;
+    term.ticks = total_ticks;
 }
 
 // ============================================================================
@@ -2846,7 +2920,7 @@ void ARM_FastInterp::DecodeARM(u32 inst, u32 pc, DecodedInst& out) {
             out.branch.rm = 1; // Destination mode: Thumb
             out.rd = 0;
             out.opcode = Opcode::BlxImm;
-            out.cond = 0xE; // Make unconditional (AL) for CHECK_COND
+            out.cond = 0xE; // Make unconditional (AL)
             return;
         }
         bool link = (inst >> 24) & 1;

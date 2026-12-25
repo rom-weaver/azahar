@@ -41,7 +41,7 @@ public:
         tags_.fill(INVALID_TAG);
         for (auto& block : blocks_) {
             block.inst_count = 0;
-            block.chain_target = nullptr; // Prevent dangling pointers
+            block.chain_targets = {}; // Prevent dangling pointers
         }
         std::memset(lru_state_.data(), 0, lru_state_.size());
     }
@@ -60,7 +60,7 @@ public:
             if (blocks_[i].start_pc < end_addr && blocks_[i].end_pc > start_addr) {
                 tags_[i] = INVALID_TAG;
                 blocks_[i].inst_count = 0;
-                blocks_[i].chain_target = nullptr;
+                blocks_[i].chain_targets = {};
             }
         }
     }
@@ -102,7 +102,7 @@ public:
         block.inst_count = 0;
         block.exec_count = 0;
         block.flags = 0;
-        block.chain_target = nullptr;
+        block.chain_targets = {};
 
         UpdateLRU(set_idx, victim_way);
         return &block;

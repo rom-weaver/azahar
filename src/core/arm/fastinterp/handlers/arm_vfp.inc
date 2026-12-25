@@ -28,29 +28,24 @@
 
 // VFP Register Transfer: VMOV ARM to single VFP
 handle_VmovArmToS:
-    CHECK_COND();
     VFP_S_WRITE_U32(inst->vfp.sd, state_.regs[inst->vfp.rt]);
     ADVANCE_AND_DISPATCH();
 
 handle_VmovSToArm:
-    CHECK_COND();
     state_.regs[inst->vfp.rt] = VFP_S_READ_U32(inst->vfp.sd);
     ADVANCE_AND_DISPATCH();
 
 handle_VmovArmToD:
-    CHECK_COND();
     state_.vfp_regs[inst->vfp.sd * 2] = state_.regs[inst->vfp.rt];
     state_.vfp_regs[inst->vfp.sd * 2 + 1] = state_.regs[inst->vfp.rt2];
     ADVANCE_AND_DISPATCH();
 
 handle_VmovDToArm:
-    CHECK_COND();
     state_.regs[inst->vfp.rt] = state_.vfp_regs[inst->vfp.sd * 2];
     state_.regs[inst->vfp.rt2] = state_.vfp_regs[inst->vfp.sd * 2 + 1];
     ADVANCE_AND_DISPATCH();
 
 handle_Vmrs:
-    CHECK_COND();
     if (inst->vfp.rt == 15) {
         // Move FPSCR flags to CPSR (APSR_nzcv); SetPacked masks to bits 31-28
         state_.lazy_flags.SetPacked(state_.fpscr);
@@ -60,156 +55,126 @@ handle_Vmrs:
     ADVANCE_AND_DISPATCH();
 
 handle_Vmsr:
-    CHECK_COND();
     state_.fpscr = state_.regs[inst->vfp.rt];
     ADVANCE_AND_DISPATCH();
 
 handle_VaddS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, VFP_S_READ(inst->vfp.sn) + VFP_S_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VsubS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, VFP_S_READ(inst->vfp.sn) - VFP_S_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VmulS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, VFP_S_READ(inst->vfp.sn) * VFP_S_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VdivS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, VFP_S_READ(inst->vfp.sn) / VFP_S_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VmlaS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, VFP_S_READ(inst->vfp.sd) + VFP_S_READ(inst->vfp.sn) * VFP_S_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VmlsS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, VFP_S_READ(inst->vfp.sd) - VFP_S_READ(inst->vfp.sn) * VFP_S_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VnmlaS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, -VFP_S_READ(inst->vfp.sd) - VFP_S_READ(inst->vfp.sn) * VFP_S_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VnmlsS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, -VFP_S_READ(inst->vfp.sd) + VFP_S_READ(inst->vfp.sn) * VFP_S_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VnmulS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, -(VFP_S_READ(inst->vfp.sn) * VFP_S_READ(inst->vfp.sm)));
     ADVANCE_AND_DISPATCH();
 
 handle_VabsS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, std::fabs(VFP_S_READ(inst->vfp.sm)));
     ADVANCE_AND_DISPATCH();
 
 handle_VnegS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, -VFP_S_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VsqrtS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, std::sqrt(VFP_S_READ(inst->vfp.sm)));
     ADVANCE_AND_DISPATCH();
 
 handle_VmovS:
-    CHECK_COND();
     VFP_S_WRITE_U32(inst->vfp.sd, VFP_S_READ_U32(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 // Expanded constant precomputed at decode into vimm.lo
 handle_VmovImmS:
-    CHECK_COND();
     VFP_S_WRITE_U32(inst->vimm.sd, inst->vimm.lo);
     ADVANCE_AND_DISPATCH();
 
 handle_VaddD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, VFP_D_READ(inst->vfp.sn) + VFP_D_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VsubD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, VFP_D_READ(inst->vfp.sn) - VFP_D_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VmulD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, VFP_D_READ(inst->vfp.sn) * VFP_D_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VdivD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, VFP_D_READ(inst->vfp.sn) / VFP_D_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VmlaD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, VFP_D_READ(inst->vfp.sd) + VFP_D_READ(inst->vfp.sn) * VFP_D_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VmlsD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, VFP_D_READ(inst->vfp.sd) - VFP_D_READ(inst->vfp.sn) * VFP_D_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VnmlaD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, -VFP_D_READ(inst->vfp.sd) - VFP_D_READ(inst->vfp.sn) * VFP_D_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VnmlsD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, -VFP_D_READ(inst->vfp.sd) + VFP_D_READ(inst->vfp.sn) * VFP_D_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VnmulD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, -(VFP_D_READ(inst->vfp.sn) * VFP_D_READ(inst->vfp.sm)));
     ADVANCE_AND_DISPATCH();
 
 handle_VabsD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, std::fabs(VFP_D_READ(inst->vfp.sm)));
     ADVANCE_AND_DISPATCH();
 
 handle_VnegD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, -VFP_D_READ(inst->vfp.sm));
     ADVANCE_AND_DISPATCH();
 
 handle_VsqrtD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, std::sqrt(VFP_D_READ(inst->vfp.sm)));
     ADVANCE_AND_DISPATCH();
 
 handle_VmovD:
-    CHECK_COND();
     state_.vfp_regs[inst->vfp.sd * 2] = state_.vfp_regs[inst->vfp.sm * 2];
     state_.vfp_regs[inst->vfp.sd * 2 + 1] = state_.vfp_regs[inst->vfp.sm * 2 + 1];
     ADVANCE_AND_DISPATCH();
 
 // Expanded constant precomputed at decode into vimm.lo/hi
 handle_VmovImmD:
-    CHECK_COND();
     state_.vfp_regs[inst->vimm.sd * 2] = inst->vimm.lo;
     state_.vfp_regs[inst->vimm.sd * 2 + 1] = inst->vimm.hi;
     ADVANCE_AND_DISPATCH();
 
 handle_VcmpS:
-    CHECK_COND();
     {
         float a = VFP_S_READ(inst->vfp.sd);
         float b = VFP_S_READ(inst->vfp.sm);
@@ -228,7 +193,6 @@ handle_VcmpS:
     ADVANCE_AND_DISPATCH();
 
 handle_VcmpD:
-    CHECK_COND();
     {
         double a = VFP_D_READ(inst->vfp.sd);
         double b = VFP_D_READ(inst->vfp.sm);
@@ -247,7 +211,6 @@ handle_VcmpD:
     ADVANCE_AND_DISPATCH();
 
 handle_VcmpzS:
-    CHECK_COND();
     {
         float a = VFP_S_READ(inst->vfp.sd);
         u32 flags = 0;
@@ -265,7 +228,6 @@ handle_VcmpzS:
     ADVANCE_AND_DISPATCH();
 
 handle_VcmpzD:
-    CHECK_COND();
     {
         double a = VFP_D_READ(inst->vfp.sd);
         u32 flags = 0;
@@ -283,7 +245,6 @@ handle_VcmpzD:
     ADVANCE_AND_DISPATCH();
 
 handle_VcvtSToInt:
-    CHECK_COND();
     {
         float val = VFP_S_READ(inst->vfp.sm);
         // VCVT truncates towards zero; the cast does that directly. Out-of-range/NaN
@@ -301,7 +262,6 @@ handle_VcvtSToInt:
     ADVANCE_AND_DISPATCH();
 
 handle_VcvtIntToS:
-    CHECK_COND();
     {
         u32 bits = VFP_S_READ_U32(inst->vfp.sm);
         float result;
@@ -317,17 +277,14 @@ handle_VcvtIntToS:
     ADVANCE_AND_DISPATCH();
 
 handle_VcvtDToS:
-    CHECK_COND();
     VFP_S_WRITE(inst->vfp.sd, static_cast<float>(VFP_D_READ(inst->vfp.sm)));
     ADVANCE_AND_DISPATCH();
 
 handle_VcvtSToD:
-    CHECK_COND();
     VFP_D_WRITE(inst->vfp.sd, static_cast<double>(VFP_S_READ(inst->vfp.sm)));
     ADVANCE_AND_DISPATCH();
 
 handle_VcvtDToInt:
-    CHECK_COND();
     {
         double val = VFP_D_READ(inst->vfp.sm);
         // VCVT truncates towards zero; the cast does that directly. Out-of-range/NaN
@@ -345,7 +302,6 @@ handle_VcvtDToInt:
     ADVANCE_AND_DISPATCH();
 
 handle_VcvtIntToD:
-    CHECK_COND();
     {
         u32 bits = VFP_S_READ_U32(inst->vfp.sm);
         double result;
@@ -361,7 +317,6 @@ handle_VcvtIntToD:
     ADVANCE_AND_DISPATCH();
 
 handle_VldrS:
-    CHECK_COND();
     {
         u32 addr = state_.regs[inst->vfp.rn] + inst->vfp.offset;
         VFP_S_WRITE_U32(inst->vfp.sd, MemRead32(addr));
@@ -369,7 +324,6 @@ handle_VldrS:
     ADVANCE_AND_DISPATCH();
 
 handle_VstrS:
-    CHECK_COND();
     {
         u32 addr = state_.regs[inst->vfp.rn] + inst->vfp.offset;
         MemWrite32(addr, VFP_S_READ_U32(inst->vfp.sd));
@@ -377,7 +331,6 @@ handle_VstrS:
     ADVANCE_AND_DISPATCH();
 
 handle_VldrD:
-    CHECK_COND();
     {
         u32 addr = state_.regs[inst->vfp.rn] + inst->vfp.offset;
         state_.vfp_regs[inst->vfp.sd * 2] = MemRead32(addr);
@@ -386,7 +339,6 @@ handle_VldrD:
     ADVANCE_AND_DISPATCH();
 
 handle_VstrD:
-    CHECK_COND();
     {
         u32 addr = state_.regs[inst->vfp.rn] + inst->vfp.offset;
         MemWrite32(addr, state_.vfp_regs[inst->vfp.sd * 2]);
@@ -397,7 +349,6 @@ handle_VstrD:
 // vfp.sd = first Sd register, vfp.sn = count, vfp.rn = base register
 // vfp.flags: bit 0 = writeback, bit 1 = DB mode
 handle_VldmS:
-    CHECK_COND();
     {
         u32 count = inst->vfp.sn;
         u32 first_reg = inst->vfp.sd;
@@ -418,7 +369,6 @@ handle_VldmS:
     ADVANCE_AND_DISPATCH();
 
 handle_VstmS:
-    CHECK_COND();
     {
         u32 count = inst->vfp.sn;
         u32 first_reg = inst->vfp.sd;
@@ -439,7 +389,6 @@ handle_VstmS:
     ADVANCE_AND_DISPATCH();
 
 handle_VldmD:
-    CHECK_COND();
     {
         u32 count = inst->vfp.sn;
         u32 first_reg = inst->vfp.sd;
@@ -461,7 +410,6 @@ handle_VldmD:
     ADVANCE_AND_DISPATCH();
 
 handle_VstmD:
-    CHECK_COND();
     {
         u32 count = inst->vfp.sn;
         u32 first_reg = inst->vfp.sd;

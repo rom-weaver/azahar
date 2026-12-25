@@ -1112,14 +1112,14 @@ void PicaCore::LoadVertices(bool is_indexed) {
 
     // Simple circular-replacement vertex cache
     const std::size_t VERTEX_CACHE_SIZE = 64;
-    std::array<bool, VERTEX_CACHE_SIZE> vertex_cache_valid{};
-    std::array<u16, VERTEX_CACHE_SIZE> vertex_cache_ids;
+    std::array<u32, VERTEX_CACHE_SIZE> vertex_cache_ids;
+    vertex_cache_ids.fill(0xFFFFFFFF); // Indices have 16 bits, so this is none of them
     std::array<AttributeBuffer, VERTEX_CACHE_SIZE> vertex_cache;
     u32 vertex_cache_pos = 0;
 
     // Compile the vertex shader for this batch.
     ShaderUnit shader_unit;
-    AttributeBuffer vs_output;
+    AttributeBuffer uncached_output;
     shader_engine->SetupBatch(vs_setup, regs.internal.vs.main_offset);
 
     // Setup geometry pipeline in case we are using a geometry shader.
@@ -1133,23 +1133,24 @@ void PicaCore::LoadVertices(bool is_indexed) {
                                ? (index_u16 ? index_address_16[index] : index_address_8[index])
                                : (index + pipeline.vertex_offset);
 
-        bool vertex_cache_hit = false;
+        const AttributeBuffer* vs_output = nullptr;
         if (is_indexed) {
             if (geometry_pipeline.NeedIndexInput()) {
                 geometry_pipeline.SubmitIndex(vertex);
                 continue;
             }
 
+            // At most one entry matches. Without an early exit, this can compare several at once.
+            u32 entry = 0;
             for (u32 i = 0; i < VERTEX_CACHE_SIZE; ++i) {
-                if (vertex_cache_valid[i] && vertex == vertex_cache_ids[i]) {
-                    vs_output = vertex_cache[i];
-                    vertex_cache_hit = true;
-                    break;
-                }
+                entry |= vertex == vertex_cache_ids[i] ? i + 1 : 0;
+            }
+            if (entry != 0) {
+                vs_output = &vertex_cache[entry - 1];
             }
         }
 
-        if (!vertex_cache_hit) {
+        if (!vs_output) {
             // Initialize data for the current vertex
             AttributeBuffer input;
             loader.LoadVertex(base_address, index, vertex, input, input_default_attributes);
@@ -1163,19 +1164,19 @@ void PicaCore::LoadVertices(bool is_indexed) {
             // Invoke the vertex shader for this vertex.
             shader_unit.LoadInput(regs.internal.vs, input);
             shader_engine->Run(vs_setup, shader_unit);
-            shader_unit.WriteOutput(regs.internal.vs, vs_output);
 
             // Cache the vertex when doing indexed rendering.
+            AttributeBuffer& output = is_indexed ? vertex_cache[vertex_cache_pos] : uncached_output;
+            shader_unit.WriteOutput(regs.internal.vs, output);
+            vs_output = &output;
             if (is_indexed) {
-                vertex_cache[vertex_cache_pos] = vs_output;
-                vertex_cache_valid[vertex_cache_pos] = true;
                 vertex_cache_ids[vertex_cache_pos] = vertex;
                 vertex_cache_pos = (vertex_cache_pos + 1) % VERTEX_CACHE_SIZE;
             }
         }
 
         // Send to geometry pipeline
-        geometry_pipeline.SubmitVertex(vs_output);
+        geometry_pipeline.SubmitVertex(*vs_output);
     }
 }
 

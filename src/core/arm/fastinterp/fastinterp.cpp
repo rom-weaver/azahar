@@ -135,6 +135,9 @@ void ARM_FastInterp::Step() {
 
         u32 inst = ReadMemory32(pc);
         DecodeARM(inst, pc, block->instructions[0]);
+        if (block->instructions[0].opcode == Opcode::Invalid) {
+            block->instructions[0].imm32 = pc; // As in DecodeBlockInto
+        }
         u16 slot = 0;
         // Resolve PC-source reads (fold to constants or PcSetup prefix),
         // matching DecodeBlockInto. Step() always decodes ARM, so pc+8.
@@ -150,13 +153,15 @@ void ARM_FastInterp::Step() {
                 slot = 1;
             }
         }
-        block->instructions[slot].ticks = static_cast<u8>(Core::TicksForInstruction(false, inst));
+        block->instructions[slot].ticks = static_cast<u16>(Core::TicksForInstruction(false, inst));
+        SpecializeOpcode(block->instructions[slot]);
         // Append the EndBlock terminator: DISPATCH has no bounds check, so a
         // non-block-ending instruction must run into the terminator.
         DecodedInst& term = block->instructions[slot + 1];
         std::memset(&term, 0, sizeof(term));
         term.opcode = Opcode::EndBlock;
         term.cond = 0xE;
+        term.ticks = block->instructions[slot].ticks;
         block->inst_count = slot + 1;
         block->end_pc = pc + 4;
     }
@@ -527,6 +532,27 @@ u64 ARM_FastInterp::ExecuteBlock(BasicBlock* block) {
         // PC-source elimination
         HANDLER(LdrLit),
         HANDLER(PcSetup),
+        // Condition prefix
+        HANDLER(Conditional),
+        // ALU with an operand 2 form known at decode
+        HANDLER(AndImm),
+        HANDLER(AndReg),
+        HANDLER(EorImm),
+        HANDLER(EorReg),
+        HANDLER(SubImm),
+        HANDLER(SubReg),
+        HANDLER(RsbImm),
+        HANDLER(RsbReg),
+        HANDLER(AddImm),
+        HANDLER(AddReg),
+        HANDLER(CmpImm),
+        HANDLER(CmpReg),
+        HANDLER(OrrImm),
+        HANDLER(OrrReg),
+        HANDLER(MovImm),
+        HANDLER(MovReg),
+        HANDLER(BicImm),
+        HANDLER(BicReg),
     };
 #undef HANDLER
 
@@ -535,7 +561,6 @@ u64 ARM_FastInterp::ExecuteBlock(BasicBlock* block) {
                   "Dispatch table size mismatch");
 
     const DecodedInst* inst = block->instructions.data();
-    const DecodedInst* end = inst + block->inst_count;
     u64 executed = 0;
 
     // Block chaining: limit chains to ensure timers/interrupts are checked
@@ -547,10 +572,12 @@ u64 ARM_FastInterp::ExecuteBlock(BasicBlock* block) {
     // reads regs[15] as a source operand (such reads are folded to constants at
     // decode time, or preceded by a PcSetup that writes regs[15] first).
     // local_pc syncs back to regs[15] at chain/done (SYNC_PC) and before SVC.
+    // Inside a block it stays at the block's start: every exit either knows its
+    // target or falls off the end (block->end_pc), so nothing advances it per
+    // instruction. Ticks work the same way, see DecodedInst::ticks.
     u32 local_pc = state_.regs[15];
 
 // Macros for PC access through local variable (synced at chain/done)
-#define GET_PC() local_pc
 #define SET_PC(val) (local_pc = (val))
 #define SYNC_PC() (state_.regs[15] = local_pc)
 
@@ -561,21 +588,8 @@ u64 ARM_FastInterp::ExecuteBlock(BasicBlock* block) {
         goto* dispatch_table[static_cast<size_t>(inst->opcode)];                                   \
     } while (0)
 
-#define CHECK_COND()                                                                               \
-    do {                                                                                           \
-        if (inst->cond != 0xE && !CheckCondition(inst->cond)) {                                    \
-            executed += inst->ticks;                                                               \
-            SET_PC(GET_PC() + inst->inst_size);                                                    \
-            DISPATCH();                                                                            \
-        }                                                                                          \
-    } while (0)
-
-#define ADVANCE_AND_DISPATCH()                                                                     \
-    do {                                                                                           \
-        executed += inst->ticks;                                                                   \
-        SET_PC(GET_PC() + inst->inst_size);                                                        \
-        DISPATCH();                                                                                \
-    } while (0)
+// Neither the PC nor the tick count advances here, see local_pc above
+#define ADVANCE_AND_DISPATCH() DISPATCH()
 
     // Helper to compute shifted operand 2 (with carry computation for flag-setting ops)
     auto GetOp2 = [this, &inst](bool& carry) -> u32 {
@@ -598,16 +612,25 @@ u64 ARM_FastInterp::ExecuteBlock(BasicBlock* block) {
         }
     };
 
+    // Register offset of a load/store, with its shift and sign applied
+    auto GetLsOffset = [this](const DecodedInst* ls_inst) -> s32 {
+        const auto& ls = ls_inst->ls;
+        const u32 rm_val = state_.regs[ls.rm];
+        const u32 offset = ls.shift_type == ShiftType::LSL
+                               ? rm_val << ls.shift_imm
+                               : ShiftNoCarry(rm_val, ls.shift_type, ls.shift_imm);
+        return static_cast<s32>((ls.flags & 0x01) ? offset : -offset); // U==0 => subtract
+    };
+
     // Fast helper for non-flag-setting operations (skips carry computation)
     auto GetOp2Fast = [this, &inst]() -> u32 {
         if (inst->dp.rm == 0xFF) {
             return inst->dp.imm;
         }
         u32 rm_val = state_.regs[inst->dp.rm];
-        // Fast path: no shift (LSL #0)
-        if (inst->dp.rs == 0xFF && inst->dp.shift_imm == 0 &&
-            inst->dp.shift_type == ShiftType::LSL) {
-            return rm_val;
+        // Fast path: LSL by an immediate, which includes no shift at all
+        if (inst->dp.rs == 0xFF && inst->dp.shift_type == ShiftType::LSL) {
+            return rm_val << inst->dp.shift_imm;
         }
         if (inst->dp.rs != 0xFF) {
             u8 shift_amt = state_.regs[inst->dp.rs] & 0xFF;
@@ -757,7 +780,7 @@ u64 ARM_FastInterp::ExecuteBlock(BasicBlock* block) {
 
     // Entry guard: poisoned blocks (inst_count = 0 from InvalidateRange/Clear)
     // must not execute their stale instructions.
-    if (inst >= end)
+    if (block->inst_count == 0)
         goto done;
     goto* dispatch_table[static_cast<size_t>(inst->opcode)];
 
@@ -787,51 +810,44 @@ u64 ARM_FastInterp::ExecuteBlock(BasicBlock* block) {
     // clang-format on
 
 chain:
+    // inst is the instruction that left the block; its ticks cover the block up to here
+    executed += inst->ticks;
     SYNC_PC();
 
     // Try to chain to the next block instead of returning to Run()
     if (chain_count < MAX_CHAINS) {
-        u32 next_pc = local_pc;
+        const u32 next_pc = local_pc;
+        const auto matches = [this, next_pc](const BasicBlock* target) {
+            // An invalidated block keeps its start_pc but has no instructions
+            return target && target->inst_count != 0 && target->start_pc == next_pc &&
+                   target->IsThumb() == state_.thumb_mode;
+        };
 
-        // Self-loop fast path: branch back to the same block (tight loops)
+        BasicBlock* next;
         if (next_pc == block->start_pc) {
-            chain_count++;
-            block->exec_count++;
-            inst = block->instructions.data();
-            end = inst + block->inst_count;
-            if (inst < end) {
-                goto* dispatch_table[static_cast<size_t>(inst->opcode)];
+            // Branch back to the same block (tight loops)
+            next = block;
+        } else if (matches(block->chain_targets[0])) {
+            next = block->chain_targets[0];
+        } else if (matches(block->chain_targets[1])) {
+            next = block->chain_targets[1];
+        } else {
+            next = cache_.Lookup(next_pc);
+            if (!matches(next)) {
+                next = nullptr;
+            } else {
+                const BasicBlock* first = block->chain_targets[0];
+                const bool first_is_free = !first || first->inst_count == 0;
+                block->chain_targets[first_is_free ? 0 : 1] = next;
             }
         }
 
-        // Fast path: use cached chain target if it matches
-        BasicBlock* next = block->chain_target;
-        if (next && next->start_pc == next_pc && next->IsThumb() == state_.thumb_mode) {
+        if (next && next->inst_count != 0) {
             chain_count++;
             block->exec_count++;
             block = next;
             inst = block->instructions.data();
-            end = inst + block->inst_count;
-            if (inst < end) {
-                goto* dispatch_table[static_cast<size_t>(inst->opcode)];
-            }
-        }
-
-        // Slow path: look up next block
-        // Only cache if we don't already have a chain_target (don't thrash on alternating branches)
-        next = cache_.Lookup(next_pc);
-        if (next && next->IsThumb() == state_.thumb_mode) {
-            if (!block->chain_target) {
-                block->chain_target = next; // Cache for next time
-            }
-            chain_count++;
-            block->exec_count++;
-            block = next;
-            inst = block->instructions.data();
-            end = inst + block->inst_count;
-            if (inst < end) {
-                goto* dispatch_table[static_cast<size_t>(inst->opcode)];
-            }
+            goto* dispatch_table[static_cast<size_t>(inst->opcode)];
         }
     }
 
@@ -850,11 +866,9 @@ done:
         }
     }
 
-#undef GET_PC
 #undef SET_PC
 #undef SYNC_PC
 #undef DISPATCH
-#undef CHECK_COND
 #undef ADVANCE_AND_DISPATCH
 #undef MEM_READ8
 #undef MEM_READ16

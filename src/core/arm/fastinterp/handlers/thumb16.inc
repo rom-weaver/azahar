@@ -26,8 +26,6 @@ handle_ThumbLslImm: {
     state_.lazy_flags.op = FlagOp::Mov;
     state_.lazy_flags.result = val;
     state_.lazy_flags.shifter_carry = carry;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -44,8 +42,6 @@ handle_ThumbLsrImm: {
     state_.lazy_flags.op = FlagOp::Mov;
     state_.lazy_flags.result = val;
     state_.lazy_flags.shifter_carry = carry;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -62,8 +58,6 @@ handle_ThumbAsrImm: {
     state_.lazy_flags.op = FlagOp::Mov;
     state_.lazy_flags.result = static_cast<u32>(val);
     state_.lazy_flags.shifter_carry = carry;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -86,8 +80,6 @@ handle_ThumbAddReg3: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = op2;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -110,8 +102,6 @@ handle_ThumbSubReg3: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = op2;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -133,8 +123,6 @@ handle_ThumbAddImm3: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = imm3;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -156,8 +144,6 @@ handle_ThumbSubImm3: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = imm3;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -175,8 +161,6 @@ handle_ThumbMovImm8: {
     state_.lazy_flags.result = imm8;
     state_.lazy_flags.shifter_carry = (old_nzcv >> 29) & 1;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -195,8 +179,6 @@ handle_ThumbCmpImm8: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = imm8;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -217,8 +199,6 @@ handle_ThumbAddImm8: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = imm8;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -239,8 +219,6 @@ handle_ThumbSubImm8: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = imm8;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -262,8 +240,6 @@ handle_ThumbAnd: {
     state_.lazy_flags.result = result;
     state_.lazy_flags.shifter_carry = (old_nzcv >> 29) & 1;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -285,8 +261,6 @@ handle_ThumbEor: {
     state_.lazy_flags.result = result;
     state_.lazy_flags.shifter_carry = (old_nzcv >> 29) & 1;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -312,8 +286,6 @@ handle_ThumbLslReg: {
     state_.lazy_flags.op = FlagOp::Mov;
     state_.lazy_flags.result = val;
     state_.lazy_flags.shifter_carry = carry;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -339,8 +311,6 @@ handle_ThumbLsrReg: {
     state_.lazy_flags.op = FlagOp::Mov;
     state_.lazy_flags.result = val;
     state_.lazy_flags.shifter_carry = carry;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -363,8 +333,6 @@ handle_ThumbAsrReg: {
     state_.lazy_flags.op = FlagOp::Mov;
     state_.lazy_flags.result = static_cast<u32>(val);
     state_.lazy_flags.shifter_carry = carry;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -388,8 +356,6 @@ handle_ThumbAdc: {
     state_.lazy_flags.operand2 = op2;
     state_.lazy_flags.shifter_carry = carry_in;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -413,8 +379,6 @@ handle_ThumbSbc: {
     state_.lazy_flags.operand2 = op2;
     state_.lazy_flags.shifter_carry = carry_in;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -437,8 +401,6 @@ handle_ThumbRor: {
     state_.lazy_flags.op = FlagOp::Mov;
     state_.lazy_flags.result = val;
     state_.lazy_flags.shifter_carry = carry;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -458,8 +420,6 @@ handle_ThumbTst: {
     state_.lazy_flags.result = result;
     state_.lazy_flags.shifter_carry = (old_nzcv >> 29) & 1;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -480,8 +440,6 @@ handle_ThumbNeg: {
     state_.lazy_flags.operand1 = op2;
     state_.lazy_flags.operand2 = 0;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -501,8 +459,6 @@ handle_ThumbCmpReg: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = op2;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -522,8 +478,6 @@ handle_ThumbCmn: {
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = op2;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -545,8 +499,6 @@ handle_ThumbOrr: {
     state_.lazy_flags.result = result;
     state_.lazy_flags.shifter_carry = (old_nzcv >> 29) & 1;
 #endif
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -558,8 +510,6 @@ handle_ThumbMul: {
     state_.lazy_flags.Materialize();
     state_.lazy_flags.op = FlagOp::Mul;
     state_.lazy_flags.result = result;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -572,8 +522,6 @@ handle_ThumbBic: {
     state_.lazy_flags.op = FlagOp::Bic;
     state_.lazy_flags.result = result;
     state_.lazy_flags.shifter_carry = old_c;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -586,8 +534,6 @@ handle_ThumbMvn: {
     state_.lazy_flags.op = FlagOp::Mvn;
     state_.lazy_flags.result = result;
     state_.lazy_flags.shifter_carry = old_c;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -601,11 +547,8 @@ handle_ThumbAddHi: {
         // Branch to the just-computed value (bit 0 ignored, no mode switch)
         u32 new_pc = state_.regs[15];
         SET_PC(new_pc & ~1u);
-        executed += inst->ticks;
         goto chain;
     }
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -619,8 +562,6 @@ handle_ThumbCmpHi: {
     state_.lazy_flags.result = result;
     state_.lazy_flags.operand1 = op1;
     state_.lazy_flags.operand2 = op2;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -633,11 +574,8 @@ handle_ThumbMovHi: {
         // Branch to the just-written value (bit 0 ignored, no mode switch)
         u32 new_pc = state_.regs[15];
         SET_PC(new_pc & ~1u);
-        executed += inst->ticks;
         goto chain;
     }
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -646,17 +584,15 @@ handle_ThumbBx: {
     u32 addr = state_.regs[rm];
     state_.thumb_mode = addr & 1;
     SET_PC(addr & ~1u);
-    executed += inst->ticks;
     goto chain;
 }
 
 handle_ThumbBlxReg: {
     const u8 rm = inst->dp.rm;
     u32 addr = state_.regs[rm];
-    state_.regs[14] = (GET_PC() + 2) | 1;
+    state_.regs[14] = block->end_pc | 1;
     state_.thumb_mode = addr & 1;
     SET_PC(addr & ~1u);
-    executed += inst->ticks;
     goto chain;
 }
 
@@ -666,8 +602,6 @@ handle_ThumbLdrReg: {
     const u8 rm = inst->dp.rm;
     u32 addr = state_.regs[rn] + state_.regs[rm];
     state_.regs[rd] = MemRead32(addr);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -677,8 +611,6 @@ handle_ThumbStrReg: {
     const u8 rm = inst->dp.rm;
     u32 addr = state_.regs[rn] + state_.regs[rm];
     MemWrite32(addr, state_.regs[rd]);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -688,8 +620,6 @@ handle_ThumbLdrImm5: {
     const u32 imm = inst->dp.imm;  // Pre-scaled by decoder (imm5*4)
     u32 addr = state_.regs[rn] + imm;
     state_.regs[rd] = MemRead32(addr);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -699,8 +629,6 @@ handle_ThumbStrImm5: {
     const u32 imm = inst->dp.imm;  // Pre-scaled by decoder (imm5*4)
     u32 addr = state_.regs[rn] + imm;
     MemWrite32(addr, state_.regs[rd]);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -710,8 +638,6 @@ handle_ThumbLdrbReg: {
     const u8 rm = inst->dp.rm;
     u32 addr = state_.regs[rn] + state_.regs[rm];
     state_.regs[rd] = MemRead8(addr);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -721,8 +647,6 @@ handle_ThumbStrbReg: {
     const u8 rm = inst->dp.rm;
     u32 addr = state_.regs[rn] + state_.regs[rm];
     MemWrite8(addr, static_cast<u8>(state_.regs[rd]));
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -732,8 +656,6 @@ handle_ThumbLdrbImm5: {
     const u32 imm = inst->dp.imm;  // Pre-decoded (byte offset, no scaling)
     u32 addr = state_.regs[rn] + imm;
     state_.regs[rd] = MemRead8(addr);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -743,8 +665,6 @@ handle_ThumbStrbImm5: {
     const u32 imm = inst->dp.imm;  // Pre-decoded (byte offset, no scaling)
     u32 addr = state_.regs[rn] + imm;
     MemWrite8(addr, static_cast<u8>(state_.regs[rd]));
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -754,8 +674,6 @@ handle_ThumbLdrhReg: {
     const u8 rm = inst->dp.rm;
     u32 addr = state_.regs[rn] + state_.regs[rm];
     state_.regs[rd] = MemRead16(addr);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -765,8 +683,6 @@ handle_ThumbStrhReg: {
     const u8 rm = inst->dp.rm;
     u32 addr = state_.regs[rn] + state_.regs[rm];
     MemWrite16(addr, static_cast<u16>(state_.regs[rd]));
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -776,8 +692,6 @@ handle_ThumbLdrhImm5: {
     const u32 imm = inst->dp.imm;  // Pre-scaled by decoder (imm5*2)
     u32 addr = state_.regs[rn] + imm;
     state_.regs[rd] = MemRead16(addr);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -787,8 +701,6 @@ handle_ThumbStrhImm5: {
     const u32 imm = inst->dp.imm;  // Pre-scaled by decoder (imm5*2)
     u32 addr = state_.regs[rn] + imm;
     MemWrite16(addr, static_cast<u16>(state_.regs[rd]));
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -798,8 +710,6 @@ handle_ThumbLdrsb: {
     const u8 rm = inst->dp.rm;
     u32 addr = state_.regs[rn] + state_.regs[rm];
     state_.regs[rd] = static_cast<u32>(static_cast<s8>(MemRead8(addr)));
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -809,8 +719,6 @@ handle_ThumbLdrsh: {
     const u8 rm = inst->dp.rm;
     u32 addr = state_.regs[rn] + state_.regs[rm];
     state_.regs[rd] = static_cast<u32>(static_cast<s16>(MemRead16(addr)));
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -819,8 +727,6 @@ handle_ThumbLdrSp: {
     const u32 imm = inst->dp.imm;  // Pre-scaled by decoder (imm8*4)
     u32 addr = state_.regs[13] + imm;
     state_.regs[rd] = MemRead32(addr);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -829,8 +735,6 @@ handle_ThumbStrSp: {
     const u32 imm = inst->dp.imm;  // Pre-scaled by decoder (imm8*4)
     u32 addr = state_.regs[13] + imm;
     MemWrite32(addr, state_.regs[rd]);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -838,8 +742,6 @@ handle_ThumbLdrPc: {
     const u8 rd = inst->rd;
     // dp.imm holds the absolute literal-pool address (precomputed at decode)
     state_.regs[rd] = MemRead32(inst->dp.imm);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -847,8 +749,6 @@ handle_ThumbAddPcImm: {
     const u8 rd = inst->rd;
     // dp.imm holds the final ADR value (precomputed at decode)
     state_.regs[rd] = inst->dp.imm;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -856,24 +756,18 @@ handle_ThumbAddSpImm: {
     const u8 rd = inst->rd;
     const u32 imm = inst->dp.imm;  // Pre-scaled by decoder (imm8*4)
     state_.regs[rd] = state_.regs[13] + imm;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
 handle_ThumbAddSpImm7: {
     const u32 imm = inst->dp.imm;  // Pre-scaled by decoder (imm7*4)
     state_.regs[13] = state_.regs[13] + imm;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
 handle_ThumbSubSpImm7: {
     const u32 imm = inst->dp.imm;  // Pre-scaled by decoder (imm7*4)
     state_.regs[13] = state_.regs[13] - imm;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -904,8 +798,6 @@ handle_ThumbPush: {
             }
         }
     }
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -942,11 +834,8 @@ handle_ThumbPop: {
         u32 new_pc = state_.regs[15];
         state_.thumb_mode = new_pc & 1;
         SET_PC(new_pc & ~1u);
-        executed += inst->ticks;
         goto chain;
     }
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -983,8 +872,6 @@ handle_ThumbLdmia: {
     if (!(reglist & (1 << rn))) {
         state_.regs[rn] = base + inst->lsm.wb_delta;
     }
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -1017,31 +904,25 @@ handle_ThumbStmia: {
         }
     }
     state_.regs[rn] = base + inst->lsm.wb_delta;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
 handle_ThumbBCond: {
     if (!CheckCondition(inst->cond)) {
-        executed += inst->ticks;
-        SET_PC(GET_PC() + 2);
-        DISPATCH();
+        goto handle_EndBlock; // Always ends its block
     }
     SET_PC(inst->branch.target); // Absolute target precomputed at decode
-    executed += inst->ticks;
     goto chain;
 }
 
 handle_ThumbB: {
     SET_PC(inst->branch.target); // Absolute target precomputed at decode
-    executed += inst->ticks;
     goto chain;
 }
 
 handle_ThumbSwi: {
     // Same tick-flush and context-reload dance as handle_Swi (arm_misc.inc)
-    SET_PC(GET_PC() + inst->inst_size);
+    SET_PC(block->end_pc);
     SYNC_PC();
     {
         u32 svc_num = inst->imm32 & 0xFF;
@@ -1059,8 +940,6 @@ handle_ThumbSxth: {
     const u8 rd = inst->rd;
     const u8 rm = inst->dp.rm;
     state_.regs[rd] = static_cast<u32>(static_cast<s16>(state_.regs[rm] & 0xFFFF));
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -1068,8 +947,6 @@ handle_ThumbSxtb: {
     const u8 rd = inst->rd;
     const u8 rm = inst->dp.rm;
     state_.regs[rd] = static_cast<u32>(static_cast<s8>(state_.regs[rm] & 0xFF));
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -1077,8 +954,6 @@ handle_ThumbUxth: {
     const u8 rd = inst->rd;
     const u8 rm = inst->dp.rm;
     state_.regs[rd] = state_.regs[rm] & 0xFFFF;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -1086,8 +961,6 @@ handle_ThumbUxtb: {
     const u8 rd = inst->rd;
     const u8 rm = inst->dp.rm;
     state_.regs[rd] = state_.regs[rm] & 0xFF;
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -1097,8 +970,6 @@ handle_ThumbRev: {
     u32 val = state_.regs[rm];
     state_.regs[rd] = ((val & 0xFF) << 24) | ((val & 0xFF00) << 8) |
                       ((val >> 8) & 0xFF00) | ((val >> 24) & 0xFF);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -1107,8 +978,6 @@ handle_ThumbRev16: {
     const u8 rm = inst->dp.rm;
     u32 val = state_.regs[rm];
     state_.regs[rd] = ((val & 0x00FF00FF) << 8) | ((val >> 8) & 0x00FF00FF);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }
 
@@ -1118,7 +987,5 @@ handle_ThumbRevsh: {
     u32 val = state_.regs[rm];
     s16 result = static_cast<s16>(((val & 0xFF) << 8) | ((val >> 8) & 0xFF));
     state_.regs[rd] = static_cast<u32>(result);
-    executed += inst->ticks;
-    SET_PC(GET_PC() + 2);
     DISPATCH();
 }

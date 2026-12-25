@@ -6,6 +6,7 @@
 
 #include <bit>
 #include <functional>
+#include <limits>
 #include <span>
 #include <boost/serialization/base_object.hpp>
 
@@ -55,6 +56,17 @@ struct ShaderUnit {
 
 public:
     s32 address_registers[3] = {};
+
+    /// Index of a float uniform after adding an address register to it. From 96 up there is no
+    /// uniform, and the value read is all ones.
+    u32 RelativeUniformIndex(u32 index, u32 address_register) const {
+        s32 offset = address_registers[address_register];
+        if (offset < std::numeric_limits<s8>::min() || offset > std::numeric_limits<s8>::max())
+            [[unlikely]] {
+            offset = 0;
+        }
+        return (index + offset) & 0x7F;
+    }
     bool conditional_code[2] = {};
     alignas(16) std::array<Common::Vec4<f24>, 16> input = {};
     alignas(16) std::array<Common::Vec4<f24>, 16> temporary = {};
