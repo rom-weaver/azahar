@@ -825,15 +825,18 @@ chain:
         if (next_pc == block->start_pc) {
             // Branch back to the same block (tight loops)
             next = block;
-        } else if (matches(block->chain_target)) {
-            next = block->chain_target;
+        } else if (matches(block->chain_targets[0])) {
+            next = block->chain_targets[0];
+        } else if (matches(block->chain_targets[1])) {
+            next = block->chain_targets[1];
         } else {
             next = cache_.Lookup(next_pc);
             if (!matches(next)) {
                 next = nullptr;
-            } else if (!block->chain_target) {
-                // Only cache the first one (don't thrash on alternating branches)
-                block->chain_target = next;
+            } else if (!block->chain_targets[0]) {
+                block->chain_targets[0] = next;
+            } else {
+                block->chain_targets[1] = next;
             }
         }
 

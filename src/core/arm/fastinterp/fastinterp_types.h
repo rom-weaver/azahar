@@ -644,9 +644,10 @@ struct BasicBlock {
     // Execution counter for hot path detection
     u32 exec_count;
 
-    // Chain target for block chaining (kept in the header so the chain fast
-    // path and the other hot header fields share a cache line)
-    BasicBlock* chain_target; // Next block for chaining
+    // Blocks that ran after this one, for block chaining. Two, so a conditional
+    // branch keeps both its ways (kept in the header so the chain fast path and
+    // the other hot header fields share a cache line)
+    std::array<BasicBlock*, 2> chain_targets;
 
     // Decoded instructions (inline for cache locality)
     std::array<DecodedInst, MAX_BLOCK_SIZE> instructions;
