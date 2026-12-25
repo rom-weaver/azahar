@@ -18,6 +18,9 @@
 #include "video_core/pica/shader_unit.h"
 #include "video_core/pica_types.h"
 #include "video_core/shader/shader_interpreter.h"
+#ifdef __wasm_simd128__
+#include "video_core/shader/shader_interpreter_simd.h"
+#endif
 
 using nihstro::Instruction;
 using nihstro::OpCode;
@@ -61,7 +64,7 @@ public:
     }
 
 private:
-    std::array<T, Capacity> items{};
+    std::array<T, Capacity> items; // Not cleared, count says which are in use
     std::size_t first = 0;
     std::size_t count = 0;
 };
@@ -139,6 +142,50 @@ static void RunInterpreter(const ShaderSetup& setup, ShaderUnit& state,
         }
     };
 
+    // Leaves the scopes that end after the instruction at old_program_counter
+    const auto close_scopes = [&](u32 old_program_counter, bool is_break) {
+        // Stacks are checked in the order CALL -> IF -> LOOP. The CALL stack
+        // can be popped multiple times per instruction. A JMP at the end of a
+        // scope is never taken, this is why we compare against
+        // old_program_counter + 1 here.
+        u32 next_program_counter = old_program_counter + 1;
+        for (u32 i = 0; i < 4; i++) {
+            if (call_stack.empty() || call_stack.back().end_address != next_program_counter)
+                break;
+            // Hardware bug: when popping four CALL scopes at once, the last
+            // one doesn't update the program counter
+            if (i < 3) {
+                program_counter = call_stack.back().return_address;
+                next_program_counter = program_counter;
+            }
+            call_stack.pop_back();
+        }
+
+        // The other two stacks can only pop one entry per instruction. They
+        // are checked against the original program counter before any CALL
+        // scopes were closed and they overwrite any previous program counter
+        // updates.
+        if (!if_stack.empty() && if_stack.back().else_address == old_program_counter + 1) {
+            program_counter = if_stack.back().end_address;
+            if_stack.pop_back();
+        }
+
+        if (!loop_stack.empty() &&
+            (loop_stack.back().end_address == old_program_counter + 1 || is_break)) {
+            auto& loop = loop_stack.back();
+            state.address_registers[2] += loop.address_increment;
+            if (!is_break && loop.loop_downcounter--) {
+                program_counter = loop.entry_address;
+            } else {
+                program_counter = loop.end_address;
+                // Only restore previous value if there is a surrounding LOOP scope.
+                if (loop_stack.size() > 1)
+                    state.address_registers[2] = loop.previous_aL;
+                loop_stack.pop_back();
+            }
+        }
+    };
+
     const auto& uniforms = setup.uniforms;
     const auto& swizzle_data = setup.GetSwizzleData();
     const auto& program_code = setup.GetProgramCode();
@@ -152,6 +199,21 @@ static void RunInterpreter(const ShaderSetup& setup, ShaderUnit& state,
     while (!should_stop) {
         bool is_break = false;
         const u32 old_program_counter = program_counter;
+
+#ifdef __wasm_simd128__
+        if constexpr (!Debug) {
+            constexpr u32 NoScope = 0xFFFFFFFF;
+            program_counter = Simd::RunInstructions(
+                setup, state, program_counter,
+                {call_stack.empty() ? NoScope : call_stack.back().end_address,
+                 if_stack.empty() ? NoScope : if_stack.back().else_address,
+                 loop_stack.empty() ? NoScope : loop_stack.back().end_address});
+            if (program_counter != old_program_counter) {
+                close_scopes(program_counter - 1, false);
+                continue;
+            }
+        }
+#endif
 
         // Always treat the last instruction of the program code as an
         // end instruction. This fixes some games such as Thunder Blade
@@ -729,46 +791,7 @@ static void RunInterpreter(const ShaderSetup& setup, ShaderUnit& state,
         ++program_counter;
         ++iteration;
 
-        // Stacks are checked in the order CALL -> IF -> LOOP. The CALL stack
-        // can be popped multiple times per instruction. A JMP at the end of a
-        // scope is never taken, this is why we compare against
-        // old_program_counter + 1 here.
-        u32 next_program_counter = old_program_counter + 1;
-        for (u32 i = 0; i < 4; i++) {
-            if (call_stack.empty() || call_stack.back().end_address != next_program_counter)
-                break;
-            // Hardware bug: when popping four CALL scopes at once, the last
-            // one doesn't update the program counter
-            if (i < 3) {
-                program_counter = call_stack.back().return_address;
-                next_program_counter = program_counter;
-            }
-            call_stack.pop_back();
-        }
-
-        // The other two stacks can only pop one entry per instruction. They
-        // are checked against the original program counter before any CALL
-        // scopes were closed and they overwrite any previous program counter
-        // updates.
-        if (!if_stack.empty() && if_stack.back().else_address == old_program_counter + 1) {
-            program_counter = if_stack.back().end_address;
-            if_stack.pop_back();
-        }
-
-        if (!loop_stack.empty() &&
-            (loop_stack.back().end_address == old_program_counter + 1 || is_break)) {
-            auto& loop = loop_stack.back();
-            state.address_registers[2] += loop.address_increment;
-            if (!is_break && loop.loop_downcounter--) {
-                program_counter = loop.entry_address;
-            } else {
-                program_counter = loop.end_address;
-                // Only restore previous value if there is a surrounding LOOP scope.
-                if (loop_stack.size() > 1)
-                    state.address_registers[2] = loop.previous_aL;
-                loop_stack.pop_back();
-            }
-        }
+        close_scopes(old_program_counter, is_break);
     }
 }
 

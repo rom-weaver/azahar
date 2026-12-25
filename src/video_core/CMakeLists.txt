@@ -85,6 +85,7 @@ add_library(video_core STATIC EXCLUDE_FROM_ALL
     shader/shader.h
     shader/shader_interpreter.cpp
     shader/shader_interpreter.h
+    shader/shader_interpreter_simd.h
     shader/shader_jit.cpp
     shader/shader_jit.h
     shader/shader_jit_a64_compiler.cpp
