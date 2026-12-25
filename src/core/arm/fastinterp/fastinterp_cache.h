@@ -32,16 +32,22 @@ constexpr u32 INVALID_TAG = 0xFFFFFFFF;
 /// Set-associative block cache with LRU replacement
 class BlockCache {
 public:
+    /// Leaves the blocks alone, since LookupOrAllocate resets one before its first use. Writing to
+    /// them here would take up ~10MB for a core that never runs.
     BlockCache() {
-        Clear();
+        tags_.fill(INVALID_TAG);
+        lru_state_.fill(0);
     }
 
     /// Clear all cache entries
     void Clear() {
-        tags_.fill(INVALID_TAG);
-        for (auto& block : blocks_) {
-            block.inst_count = 0;
-            block.chain_targets = {}; // Prevent dangling pointers
+        for (size_t i = 0; i < CACHE_SIZE; ++i) {
+            if (tags_[i] == INVALID_TAG) {
+                continue; // Never used, or already reset by InvalidateRange
+            }
+            tags_[i] = INVALID_TAG;
+            blocks_[i].inst_count = 0;
+            blocks_[i].chain_targets = {}; // Prevent dangling pointers
         }
         std::memset(lru_state_.data(), 0, lru_state_.size());
     }

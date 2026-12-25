@@ -6,10 +6,16 @@
 #include "core/arm/skyeye_common/armsupp.h"
 #include "core/arm/skyeye_common/vfp/vfp.h"
 
-char trans_cache_buf[TRANS_CACHE_SIZE];
+// Not a static array: a WebAssembly build with threads fills static memory with zeros at startup,
+// which takes up all of it even if DynCom never runs.
+char* trans_cache_buf = nullptr;
 size_t trans_cache_buf_top = 0;
 
 static void* AllocBuffer(std::size_t size) {
+    if (!trans_cache_buf) [[unlikely]] {
+        trans_cache_buf = static_cast<char*>(std::malloc(TRANS_CACHE_SIZE));
+        ASSERT_MSG(trans_cache_buf, "Could not allocate the translation cache!");
+    }
     std::size_t start = trans_cache_buf_top;
     trans_cache_buf_top += size;
     ASSERT_MSG(trans_cache_buf_top <= TRANS_CACHE_SIZE, "Translation cache is full!");

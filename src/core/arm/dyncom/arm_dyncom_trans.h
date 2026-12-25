@@ -494,5 +494,5 @@ extern const transop_fp_t arm_instruction_trans[];
 extern const std::size_t arm_instruction_trans_len;
 
 #define TRANS_CACHE_SIZE (64 * 1024 * 2000)
-extern char trans_cache_buf[TRANS_CACHE_SIZE];
+extern char* trans_cache_buf; // Allocated when the first instruction is translated
 extern std::size_t trans_cache_buf_top;
