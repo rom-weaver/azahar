@@ -250,13 +250,7 @@ static void RunInterpreter(const ShaderSetup& setup, ShaderUnit& state,
 
             case RegisterType::FloatUniform:
                 if (address_register_index != 0) {
-                    int offset = state.address_registers[address_register_index - 1];
-                    if (offset < std::numeric_limits<s8>::min() ||
-                        offset > std::numeric_limits<s8>::max()) [[unlikely]] {
-                        offset = 0;
-                    }
-                    index = (index + offset) & 0x7F;
-                    // If the index is above 96, the result is all one.
+                    index = state.RelativeUniformIndex(index, address_register_index - 1);
                     if (index >= 96) [[unlikely]] {
                         return dummy_vec4_float24_ones;
                     }

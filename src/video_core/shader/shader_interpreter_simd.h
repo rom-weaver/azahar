@@ -6,7 +6,6 @@
 
 #include <array>
 #include <cmath>
-#include <limits>
 #include <nihstro/shader_bytecode.h>
 #include <wasm_simd128.h>
 #include "common/common_types.h"
@@ -105,13 +104,7 @@ inline u32 RunInstructions(const ShaderSetup& setup, ShaderUnit& state, u32 prog
         }
         u32 index = reg - 0x20;
         if (address_register_index != 0) {
-            s32 offset = state.address_registers[address_register_index - 1];
-            if (offset < std::numeric_limits<s8>::min() || offset > std::numeric_limits<s8>::max())
-                [[unlikely]] {
-                offset = 0;
-            }
-            index = (index + offset) & 0x7F;
-            // If the index is above 96, the result is all one.
+            index = state.RelativeUniformIndex(index, address_register_index - 1);
             if (index >= 96) [[unlikely]] {
                 return ones.data();
             }
