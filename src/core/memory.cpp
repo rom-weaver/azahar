@@ -5,6 +5,9 @@
 #include <array>
 #include <csignal>
 #include <cstring>
+#if defined(__EMSCRIPTEN__)
+#include <unistd.h>
+#endif
 #include <boost/serialization/array.hpp>
 #include <boost/serialization/binary_object.hpp>
 #include "audio_core/dsp_interface.h"
@@ -98,11 +101,50 @@ private:
     }
 };
 
+#if defined(__EMSCRIPTEN__)
+/**
+ * FCRAM that takes up physical memory only where the guest has used it. Memory from sbrk() is
+ * already zero, but operator new[] would write all 256MB to clear it, and iOS closes a tab that
+ * uses too much. The WebAssembly heap never shrinks, so the block is kept for the next system.
+ */
+class FcramStorage {
+public:
+    FcramStorage() {
+        ASSERT_MSG(!in_use, "Only one system can run at a time");
+        in_use = true;
+        if (block) {
+            std::memset(block, 0, Memory::FCRAM_N3DS_SIZE);
+            return;
+        }
+        void* const memory = sbrk(Memory::FCRAM_N3DS_SIZE);
+        ASSERT_MSG(memory != reinterpret_cast<void*>(-1), "Could not allocate FCRAM");
+        block = static_cast<u8*>(memory);
+    }
+    ~FcramStorage() {
+        in_use = false;
+    }
+    FcramStorage(const FcramStorage&) = delete;
+    FcramStorage& operator=(const FcramStorage&) = delete;
+
+    u8* get() const {
+        return block;
+    }
+
+private:
+    static inline u8* block = nullptr;
+    static inline bool in_use = false;
+};
+#endif
+
 class MemorySystem::Impl {
 public:
     // Visual Studio would try to allocate these on compile time
     // if they are std::array which would exceed the memory limit.
+#if defined(__EMSCRIPTEN__)
+    FcramStorage fcram;
+#else
     std::unique_ptr<u8[]> fcram = std::make_unique<u8[]>(Memory::FCRAM_N3DS_SIZE);
+#endif
     std::unique_ptr<u8[]> vram = std::make_unique<u8[]>(Memory::VRAM_SIZE);
     std::unique_ptr<u8[]> n3ds_extra_ram = std::make_unique<u8[]>(Memory::N3DS_EXTRA_RAM_SIZE);
     std::unique_ptr<u8[]> dsp_ram = std::make_unique<u8[]>(Memory::DSP_RAM_SIZE);

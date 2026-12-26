@@ -121,7 +121,14 @@ private:
     std::array<bool, 16> hw_vao_enabled_attributes{};
 
     OGLStreamBuffer vertex_buffer;
+#if defined(__EMSCRIPTEN__)
+    // One buffer for each block, because an upload replaces the whole buffer.
+    OGLStreamBuffer vs_uniform_buffer;
+    OGLStreamBuffer fs_uniform_buffer;
+    OGLStreamBuffer vs_pica_uniform_buffer;
+#else
     OGLStreamBuffer uniform_buffer;
+#endif
     OGLStreamBuffer index_buffer;
     OGLStreamBuffer texture_buffer;
     OGLStreamBuffer texture_lf_buffer;

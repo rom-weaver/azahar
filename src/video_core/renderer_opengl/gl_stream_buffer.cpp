@@ -25,10 +25,13 @@ OGLStreamBuffer::OGLStreamBuffer(Driver& driver, GLenum target, GLsizeiptr size,
     gl_buffer.Create();
 #if defined(__EMSCRIPTEN__)
     gl_target = FixupTarget(target);
-    glBindBuffer(gl_target, gl_buffer.handle);
-    glBufferData(gl_target, size, nullptr, GL_STREAM_DRAW);
-    shadow.assign(static_cast<std::size_t>(size), 0);
-    mapped_ptr = shadow.data();
+    replace_storage = target != GL_TEXTURE_BUFFER;
+    if (!replace_storage) {
+        glBindBuffer(gl_target, gl_buffer.handle);
+        glBufferData(gl_target, size, nullptr, GL_STREAM_DRAW);
+        shadow.assign(static_cast<std::size_t>(size), 0);
+        mapped_ptr = shadow.data();
+    }
     (void)driver;
     (void)prefer_coherent;
 #else
@@ -71,6 +74,13 @@ GLsizeiptr OGLStreamBuffer::GetSize() const {
 
 std::tuple<u8*, GLintptr, bool> OGLStreamBuffer::Map(GLsizeiptr size, GLintptr alignment) {
 #if defined(__EMSCRIPTEN__)
+    if (replace_storage) {
+        mapped_size = size;
+        if (shadow.size() < static_cast<std::size_t>(size)) {
+            shadow.resize(static_cast<std::size_t>(size));
+        }
+        return std::make_tuple(shadow.data(), GLintptr{0}, true);
+    }
     if (size > buffer_size) {
         glBindBuffer(gl_target, gl_buffer.handle);
         glBufferData(gl_target, size, nullptr, GL_STREAM_DRAW);
@@ -128,6 +138,10 @@ std::tuple<u8*, GLintptr, bool> OGLStreamBuffer::Map(GLsizeiptr size, GLintptr a
 void OGLStreamBuffer::Unmap(GLsizeiptr size) {
     ASSERT(size <= mapped_size);
 #if defined(__EMSCRIPTEN__)
+    if (replace_storage) {
+        Upload(shadow.data(), size);
+        return;
+    }
     if (size > 0) {
         glBindBuffer(gl_target, gl_buffer.handle);
         glBufferSubData(gl_target, buffer_pos, size, shadow.data() + buffer_pos);
@@ -145,5 +159,15 @@ void OGLStreamBuffer::Unmap(GLsizeiptr size) {
     buffer_pos += size;
 #endif
 }
+
+#if defined(__EMSCRIPTEN__)
+void OGLStreamBuffer::Upload(const void* data, GLsizeiptr size) {
+    if (size <= 0) {
+        return;
+    }
+    glBindBuffer(gl_target, gl_buffer.handle);
+    glBufferData(gl_target, size, data, GL_STREAM_DRAW);
+}
+#endif
 
 } // namespace OpenGL

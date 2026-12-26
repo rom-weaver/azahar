@@ -31,7 +31,7 @@ using namespace Common::Literals;
 using namespace Pica::Shader::Generator;
 
 #if defined(__EMSCRIPTEN__)
-// Every byte here is held twice on the web, in the buffer and in its shadow copy.
+// The most that one draw may upload. The buffer itself is as large as its last upload.
 constexpr std::size_t VERTEX_BUFFER_SIZE = 8_MiB;
 #else
 constexpr std::size_t VERTEX_BUFFER_SIZE = 16_MiB;
@@ -97,7 +97,13 @@ RasterizerOpenGL::RasterizerOpenGL(Memory::MemorySystem& memory, Pica::PicaCore&
       render_window{renderer.GetRenderWindow()}, runtime{driver, renderer},
       res_cache{memory, custom_tex_manager, runtime, regs, renderer},
       vertex_buffer{driver, GL_ARRAY_BUFFER, VERTEX_BUFFER_SIZE},
+#if defined(__EMSCRIPTEN__)
+      vs_uniform_buffer{driver, GL_UNIFORM_BUFFER, sizeof(VSUniformData)},
+      fs_uniform_buffer{driver, GL_UNIFORM_BUFFER, sizeof(FSUniformData)},
+      vs_pica_uniform_buffer{driver, GL_UNIFORM_BUFFER, sizeof(VSPicaUniformData)},
+#else
       uniform_buffer{driver, GL_UNIFORM_BUFFER, UNIFORM_BUFFER_SIZE},
+#endif
       index_buffer{driver, GL_ELEMENT_ARRAY_BUFFER, INDEX_BUFFER_SIZE},
       texture_buffer{driver, GL_TEXTURE_BUFFER, TextureBufferSize(driver, false)},
       texture_lf_buffer{driver, GL_TEXTURE_BUFFER, TextureBufferSize(driver, true)} {
@@ -737,12 +743,17 @@ bool RasterizerOpenGL::Draw(bool accelerate, bool is_indexed) {
             const std::size_t vertices = std::min(max_vertices, vertex_batch.size() - base_vertex);
             const std::size_t vertex_size = vertices * sizeof(HardwareVertex);
 
+#if defined(__EMSCRIPTEN__)
+            vertex_buffer.Upload(vertex_batch.data() + base_vertex, vertex_size);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices));
+#else
             const auto [vbo, offset, _] = vertex_buffer.Map(vertex_size, sizeof(HardwareVertex));
             std::memcpy(vbo, vertex_batch.data() + base_vertex, vertex_size);
             vertex_buffer.Unmap(vertex_size);
 
             glDrawArrays(GL_TRIANGLES, static_cast<GLint>(offset / sizeof(HardwareVertex)),
                          static_cast<GLsizei>(vertices));
+#endif
         }
     }
 
@@ -1125,6 +1136,26 @@ void RasterizerOpenGL::SyncAndUploadLUTs() {
 }
 
 void RasterizerOpenGL::UploadUniforms(bool accelerate_draw) {
+#if defined(__EMSCRIPTEN__)
+    const auto upload = [](OGLStreamBuffer& buffer, GLuint binding, const auto& data) {
+        buffer.Upload(&data, sizeof(data));
+        glBindBufferRange(GL_UNIFORM_BUFFER, binding, buffer.GetHandle(), 0, sizeof(data));
+    };
+    if (vs_data_dirty) {
+        upload(vs_uniform_buffer, UniformBindings::VSData, vs_data);
+        vs_data_dirty = false;
+    }
+    if (fs_data_dirty) {
+        upload(fs_uniform_buffer, UniformBindings::FSData, fs_data);
+        fs_data_dirty = false;
+    }
+    if (accelerate_draw && pica.vs_setup.uniforms_dirty) {
+        VSPicaUniformData vs_uniforms;
+        vs_uniforms.SetFromRegs(pica.vs_setup);
+        upload(vs_pica_uniform_buffer, UniformBindings::VSPicaData, vs_uniforms);
+        pica.vs_setup.uniforms_dirty = false;
+    }
+#else
     // glBindBufferRange also changes the generic buffer binding point, so we sync the state
     // first.
     state.draw.uniform_buffer = uniform_buffer.GetHandle();
@@ -1169,6 +1200,7 @@ void RasterizerOpenGL::UploadUniforms(bool accelerate_draw) {
     }
 
     uniform_buffer.Unmap(used_bytes);
+#endif
 }
 
 } // namespace OpenGL
