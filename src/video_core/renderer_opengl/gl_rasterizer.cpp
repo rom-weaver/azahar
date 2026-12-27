@@ -2,6 +2,9 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <algorithm>
+#include <array>
+
 #include "common/alignment.h"
 #include "common/assert.h"
 #include "common/literals.h"
@@ -38,7 +41,9 @@ constexpr std::size_t VERTEX_BUFFER_SIZE = 16_MiB;
 #endif
 constexpr std::size_t INDEX_BUFFER_SIZE = 2_MiB;
 constexpr std::size_t UNIFORM_BUFFER_SIZE = 8_MiB;
+#if !defined(__EMSCRIPTEN__)
 constexpr std::size_t TEXTURE_BUFFER_SIZE = 2_MiB;
+#endif
 
 GLenum MakePrimitiveMode(Pica::PipelineRegs::TriangleTopology topology) {
     switch (topology) {
@@ -69,10 +74,50 @@ GLenum MakeAttributeType(Pica::PipelineRegs::VertexAttributeFormat format) {
     return GL_UNSIGNED_BYTE;
 }
 
-[[nodiscard]] GLsizeiptr TextureBufferSize(const Driver& driver, bool is_lf) {
 #if defined(__EMSCRIPTEN__)
-    return TEXTURE_BUFFER_SIZE;
+// WebGL has no buffer textures, so each lookup table has a row of its own in a 2D texture. The
+// texelFetchBuf macro in the fragment shaders relies on this width.
+constexpr GLsizei LUT_WIDTH = 256;
+constexpr GLint LUT_ROW_FOG = Pica::LightingRegs::NumLightingSampler;
+constexpr GLint LUT_ROW_PROCTEX_NOISE = 0;
+constexpr GLint LUT_ROW_PROCTEX_COLOR_MAP = 1;
+constexpr GLint LUT_ROW_PROCTEX_ALPHA_MAP = 2;
+constexpr GLint LUT_ROW_PROCTEX_COLOR = 0;
+constexpr GLint LUT_ROW_PROCTEX_COLOR_DIFF = 1;
+
+void AllocateLUTTexture(TextureUnits::TextureUnit unit, GLuint texture, GLenum internal_format,
+                        GLsizei rows) {
+    glActiveTexture(unit.Enum());
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexStorage2D(GL_TEXTURE_2D, 1, internal_format, LUT_WIDTH, rows);
+    // 32-bit float textures cannot be filtered, and count as empty with the default filter.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+}
+
+/// Replaces the table in one row of the texture that is bound to the unit
+template <typename T, std::size_t N>
+void UploadLUT(TextureUnits::TextureUnit unit, GLint row, const std::array<T, N>& data) {
+    static_assert(N <= LUT_WIDTH);
+    constexpr GLenum format = sizeof(T) == sizeof(Common::Vec2f) ? GL_RG : GL_RGBA;
+    glActiveTexture(unit.Enum());
+    // Surface downloads leave a row length behind.
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, row, static_cast<GLsizei>(N), 1, format, GL_FLOAT,
+                    data.data());
+}
+
+/// Converts a table of values and differences to the layout of the shaders
+template <typename T, std::size_t N>
+std::array<Common::Vec2f, N> MakeValueLUT(const std::array<T, N>& source) {
+    std::array<Common::Vec2f, N> data;
+    std::transform(source.begin(), source.end(), data.begin(), [](const T& entry) {
+        return Common::Vec2f{entry.ToFloat(), entry.DiffToFloat()};
+    });
+    return data;
+}
 #else
+[[nodiscard]] GLsizeiptr TextureBufferSize(const Driver& driver, bool is_lf) {
     // Use the smallest texel size from the texel views
     // which corresponds to GL_RG32F
     GLint max_texel_buffer_size = 0;
@@ -85,8 +130,8 @@ GLenum MakeAttributeType(Pica::PipelineRegs::VertexAttributeFormat format) {
     }
 
     return candidate;
-#endif
 }
+#endif
 
 } // Anonymous namespace
 
@@ -103,10 +148,10 @@ RasterizerOpenGL::RasterizerOpenGL(Memory::MemorySystem& memory, Pica::PicaCore&
       vs_pica_uniform_buffer{driver, GL_UNIFORM_BUFFER, sizeof(VSPicaUniformData)},
 #else
       uniform_buffer{driver, GL_UNIFORM_BUFFER, UNIFORM_BUFFER_SIZE},
-#endif
-      index_buffer{driver, GL_ELEMENT_ARRAY_BUFFER, INDEX_BUFFER_SIZE},
       texture_buffer{driver, GL_TEXTURE_BUFFER, TextureBufferSize(driver, false)},
-      texture_lf_buffer{driver, GL_TEXTURE_BUFFER, TextureBufferSize(driver, true)} {
+      texture_lf_buffer{driver, GL_TEXTURE_BUFFER, TextureBufferSize(driver, true)},
+#endif
+      index_buffer{driver, GL_ELEMENT_ARRAY_BUFFER, INDEX_BUFFER_SIZE} {
 
     // Clipping plane 0 is always enabled for PICA fixed clip plane z <= 0
     state.clip_distance[0] = true;
@@ -166,7 +211,26 @@ RasterizerOpenGL::RasterizerOpenGL(Memory::MemorySystem& memory, Pica::PicaCore&
     state.texture_buffer_lut_rg.texture_buffer = texture_buffer_lut_rg.handle;
     state.texture_buffer_lut_rgba.texture_buffer = texture_buffer_lut_rgba.handle;
     state.Apply();
-#if !defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__)
+    AllocateLUTTexture(TextureUnits::TextureBufferLUT_LF, texture_buffer_lut_lf.handle, GL_RG32F,
+                       LUT_ROW_FOG + 1);
+    AllocateLUTTexture(TextureUnits::TextureBufferLUT_RG, texture_buffer_lut_rg.handle, GL_RG32F,
+                       LUT_ROW_PROCTEX_ALPHA_MAP + 1);
+    AllocateLUTTexture(TextureUnits::TextureBufferLUT_RGBA, texture_buffer_lut_rgba.handle,
+                       GL_RGBA32F, LUT_ROW_PROCTEX_COLOR_DIFF + 1);
+
+    // The tables never move, so their offsets are only set here.
+    for (int i = 0; i < static_cast<int>(Pica::LightingRegs::NumLightingSampler); ++i) {
+        fs_data.lighting_lut_offset[i / 4][i % 4] = i * LUT_WIDTH;
+    }
+    fs_data.fog_lut_offset = LUT_ROW_FOG * LUT_WIDTH;
+    fs_data.proctex_noise_lut_offset = LUT_ROW_PROCTEX_NOISE * LUT_WIDTH;
+    fs_data.proctex_color_map_offset = LUT_ROW_PROCTEX_COLOR_MAP * LUT_WIDTH;
+    fs_data.proctex_alpha_map_offset = LUT_ROW_PROCTEX_ALPHA_MAP * LUT_WIDTH;
+    fs_data.proctex_lut_offset = LUT_ROW_PROCTEX_COLOR * LUT_WIDTH;
+    fs_data.proctex_diff_lut_offset = LUT_ROW_PROCTEX_COLOR_DIFF * LUT_WIDTH;
+    fs_data_dirty = true;
+#else
     glActiveTexture(TextureUnits::TextureBufferLUT_LF.Enum());
     glTexBuffer(GL_TEXTURE_BUFFER, GL_RG32F, texture_lf_buffer.GetHandle());
     glActiveTexture(TextureUnits::TextureBufferLUT_RG.Enum());
@@ -1012,6 +1076,55 @@ bool RasterizerOpenGL::AccelerateDisplay(const Pica::FramebufferConfig& config,
     return true;
 }
 
+#if defined(__EMSCRIPTEN__)
+void RasterizerOpenGL::SyncAndUploadLUTsLF() {
+    while (pica.lighting.lut_dirty) {
+        const u32 index = std::countr_zero(pica.lighting.lut_dirty);
+        pica.lighting.lut_dirty &= ~(1 << index);
+        UploadLUT(TextureUnits::TextureBufferLUT_LF, static_cast<GLint>(index),
+                  MakeValueLUT(pica.lighting.luts[index]));
+    }
+    if (pica.fog.lut_dirty) {
+        UploadLUT(TextureUnits::TextureBufferLUT_LF, LUT_ROW_FOG, MakeValueLUT(pica.fog.lut));
+        pica.fog.lut_dirty = false;
+    }
+}
+
+void RasterizerOpenGL::SyncAndUploadLUTs() {
+    auto& proctex = pica.proctex;
+    if (!proctex.table_dirty) {
+        return;
+    }
+
+    const auto make_color_lut = [](const auto& source) {
+        std::array<Common::Vec4f, 256> data;
+        std::transform(source.begin(), source.end(), data.begin(),
+                       [](const auto& entry) { return entry.ToVector() / 255.0f; });
+        return data;
+    };
+    if (proctex.noise_lut_dirty) {
+        UploadLUT(TextureUnits::TextureBufferLUT_RG, LUT_ROW_PROCTEX_NOISE,
+                  MakeValueLUT(proctex.noise_table));
+    }
+    if (proctex.color_map_dirty) {
+        UploadLUT(TextureUnits::TextureBufferLUT_RG, LUT_ROW_PROCTEX_COLOR_MAP,
+                  MakeValueLUT(proctex.color_map_table));
+    }
+    if (proctex.alpha_map_dirty) {
+        UploadLUT(TextureUnits::TextureBufferLUT_RG, LUT_ROW_PROCTEX_ALPHA_MAP,
+                  MakeValueLUT(proctex.alpha_map_table));
+    }
+    if (proctex.color_lut_dirty) {
+        UploadLUT(TextureUnits::TextureBufferLUT_RGBA, LUT_ROW_PROCTEX_COLOR,
+                  make_color_lut(proctex.color_table));
+    }
+    if (proctex.color_diff_lut_dirty) {
+        UploadLUT(TextureUnits::TextureBufferLUT_RGBA, LUT_ROW_PROCTEX_COLOR_DIFF,
+                  make_color_lut(proctex.color_diff_table));
+    }
+    proctex.table_dirty = 0;
+}
+#else
 void RasterizerOpenGL::SyncAndUploadLUTsLF() {
     constexpr std::size_t max_size =
         sizeof(Common::Vec2f) * 256 * Pica::LightingRegs::NumLightingSampler +
@@ -1134,6 +1247,7 @@ void RasterizerOpenGL::SyncAndUploadLUTs() {
 
     texture_buffer.Unmap(bytes_used);
 }
+#endif
 
 void RasterizerOpenGL::UploadUniforms(bool accelerate_draw) {
 #if defined(__EMSCRIPTEN__)

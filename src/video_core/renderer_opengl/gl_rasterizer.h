@@ -128,10 +128,10 @@ private:
     OGLStreamBuffer vs_pica_uniform_buffer;
 #else
     OGLStreamBuffer uniform_buffer;
-#endif
-    OGLStreamBuffer index_buffer;
     OGLStreamBuffer texture_buffer;
     OGLStreamBuffer texture_lf_buffer;
+#endif
+    OGLStreamBuffer index_buffer;
     GLint uniform_buffer_alignment;
     std::size_t uniform_size_aligned_vs_pica;
     std::size_t uniform_size_aligned_vs;
