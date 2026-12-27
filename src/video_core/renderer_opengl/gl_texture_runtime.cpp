@@ -97,6 +97,8 @@ static constexpr std::array<FormatTuple, 8> CUSTOM_TUPLES = {{
     OGLTexture texture{};
     texture.Create();
 
+    // The other units hold textures that OpenGLState expects to stay bound.
+    glActiveTexture(TEMP_UNIT);
     if (samples > 1) {
         ASSERT(target == GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, texture.handle);
