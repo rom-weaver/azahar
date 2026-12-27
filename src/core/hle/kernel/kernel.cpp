@@ -97,13 +97,24 @@ void KernelSystem::SetCPUs(std::vector<std::shared_ptr<Core::ARM_Interface>> cpu
 }
 
 void KernelSystem::SetRunningCPU(Core::ARM_Interface* cpu) {
+    // This runs several times per time slice, almost always with the same process. Copying a
+    // shared pointer is an atomic operation, so only copy the ones that change.
     if (current_process) {
-        stored_processes[current_cpu->GetID()] = current_process;
+        auto& previous_process = stored_processes[current_cpu->GetID()];
+        if (previous_process != current_process) {
+            previous_process = current_process;
+        }
     }
     current_cpu = cpu;
     timing.SetCurrentTimer(cpu->GetID());
-    if (stored_processes[current_cpu->GetID()]) {
-        SetCurrentProcess(stored_processes[current_cpu->GetID()]);
+    const auto& next_process = stored_processes[current_cpu->GetID()];
+    if (next_process) {
+        if (current_process != next_process) {
+            current_process = next_process;
+        }
+        const auto& page_table = next_process->vm_manager.page_table;
+        memory.SetCurrentPageTable(page_table);
+        current_cpu->SetPageTable(page_table);
     }
 }
 
