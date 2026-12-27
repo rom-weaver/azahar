@@ -577,9 +577,19 @@ void FragmentModule::WriteLighting() {
 
     // Rotate the surface-local normal by the interpolated normal quaternion to convert it to
     // eyespace.
+#if defined(__EMSCRIPTEN__)
+    // The vertices have already turned the quaternion into a normal and a tangent.
+    out += "vec3 frame_normal = NormalizeOr(vertex_normal, vec3(0.0, 0.0, 1.0));\n"
+           "vec3 frame_tangent = NormalizeOr(vertex_tangent - frame_normal * "
+           "dot(frame_normal, vertex_tangent), vec3(1.0, 0.0, 0.0));\n"
+           "mat3 frame = mat3(frame_tangent, cross(frame_normal, frame_tangent), frame_normal);\n"
+           "vec3 normal = frame * surface_normal;\n"
+           "vec3 tangent = frame * surface_tangent;\n";
+#else
     out += "vec4 normalized_normquat = normalize(normquat);\n"
            "vec3 normal = quaternion_rotate(normalized_normquat, surface_normal);\n"
            "vec3 tangent = quaternion_rotate(normalized_normquat, surface_tangent);\n";
+#endif
 
     if (lighting.enable_shadow) {
         std::string shadow_texture =
@@ -1296,11 +1306,16 @@ void FragmentModule::DefineInterface() {
     define_input("vec2 texcoord1", Semantic::Texcoord1);
     define_input("vec2 texcoord2", Semantic::Texcoord2);
     define_input("float texcoord0_w", Semantic::Texcoord0_W);
+#if defined(__EMSCRIPTEN__)
+    define_input("vec3 vertex_normal", Semantic::Normquat);
+    define_input("vec3 vertex_tangent", Semantic::Normquat);
+#else
     if (use_fragment_shader_barycentric) {
         define_input("pervertex vec4 normquats[]", Semantic::Normquat);
     } else {
         define_input("vec4 normquat", Semantic::Normquat);
     }
+#endif
     define_input("vec3 view", Semantic::View);
 
     // Output attributes
@@ -1414,6 +1429,11 @@ void FragmentModule::DefineBindingsGL() {
 
 void FragmentModule::DefineHelpers() {
     out += R"(
+vec3 NormalizeOr(vec3 v, vec3 fallback) {
+    float length_squared = dot(v, v);
+    return length_squared > 1e-12 ? v * inversesqrt(length_squared) : fallback;
+}
+
 vec3 quaternion_rotate(vec4 q, vec3 v) {
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }

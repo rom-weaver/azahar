@@ -333,9 +333,14 @@ public:
         const Pica::Shader::Generator::PicaVSConfig& config, bool accurate_mul) {
         auto res = ExtraVSConfig();
 
+#if defined(__EMSCRIPTEN__)
+        // WebGL has no geometry shaders, so the vertex shader does the quaternion fix-up.
+        const bool use_geometry_shader = false;
+#else
         // Enable the geometry-shader only if we are actually doing per-fragment lighting
         // and care about proper quaternions. Otherwise just use standard vertex+fragment shaders.
         const bool use_geometry_shader = !config.state.lighting_disable;
+#endif
 
         res.use_clip_planes = profile.has_clip_planes;
         res.use_geometry_shader = use_geometry_shader;
