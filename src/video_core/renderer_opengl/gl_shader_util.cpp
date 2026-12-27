@@ -8,12 +8,14 @@
 #include <glad/glad.h>
 #include "common/assert.h"
 #include "common/logging/log.h"
+#include "common/web_perf.h"
 #include "video_core/renderer_opengl/gl_shader_util.h"
 #include "video_core/renderer_opengl/gl_vars.h"
 
 namespace OpenGL {
 
 GLuint LoadShader(std::string_view source, GLenum type, const std::string& debug_name) {
+    WEB_PERF_SCOPE(shader_ms);
     std::string preamble;
 #if defined(__EMSCRIPTEN__)
     preamble = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
@@ -95,6 +97,8 @@ GLuint LoadShader(std::string_view source, GLenum type, const std::string& debug
 
 GLuint LoadProgram(bool separable_program, std::span<const GLuint> shaders,
                    const std::string& debug_name) {
+    WEB_PERF_SCOPE(shader_ms);
+    WEB_PERF_ADD(shaders, 1);
     // Link the program
     LOG_DEBUG(Render_OpenGL, "Linking program...");
 

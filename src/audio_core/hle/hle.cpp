@@ -25,6 +25,7 @@
 #include "common/hash.h"
 #include "common/logging/log.h"
 #include "common/settings.h"
+#include "common/web_perf.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 
@@ -483,6 +484,7 @@ bool DspHle::Impl::Tick() {
 }
 
 void DspHle::Impl::AudioTickCallback(s64 cycles_late) {
+    WEB_PERF_SCOPE(audio_ms);
     if (sleep_pending) {
         FinishPendingSleep();
         sleep_reply_frames = 2;
