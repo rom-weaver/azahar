@@ -6,6 +6,7 @@
 
 #include <bit>
 #include <cstring>
+#include "common/web_perf.h"
 #include "core/arm/dynarmic/arm_tick_counts.h"
 #include "core/arm/fastinterp/fastinterp.h"
 #include "core/memory.h"
@@ -1365,6 +1366,7 @@ void ARM_FastInterp::DecodeBlockInto(BasicBlock* block, u32 pc) {
     block->inst_count = 0; // Reset before decoding (critical for re-decode on mode change)
     block->chain_targets = {};
     fusion_stats_.blocks_decoded++;
+    WEB_PERF_ADD(decoded_blocks, 1);
 
     u32 current_pc = pc;
     bool end_block = false;

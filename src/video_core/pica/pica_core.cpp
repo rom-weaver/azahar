@@ -7,6 +7,7 @@
 #include "common/microprofile.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
+#include "common/web_perf.h"
 #include "core/core.h"
 #include "core/memory.h"
 #include "video_core/debug_utils/debug_utils.h"
@@ -1076,12 +1077,15 @@ void PicaCore::DrawArrays(bool is_indexed) {
     delay_generator.AddVertices(regs.internal.pipeline.num_vertices,
                                 regs.internal.pipeline.triangle_topology);
 
+    WEB_PERF_ADD(draws, 1);
+
     // Attempt to use hardware vertex shaders if possible.
     if (accelerate_draw && rasterizer->AccelerateDrawBatch(is_indexed)) {
         return;
     }
 
     // We cannot accelerate the draw, so load and execute the vertex shader for each vertex.
+    WEB_PERF_ADD(cpu_vertices, regs.internal.pipeline.num_vertices);
     LoadVertices(is_indexed);
 
     // Draw emitted triangles.

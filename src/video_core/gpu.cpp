@@ -5,6 +5,7 @@
 #include "common/archives.h"
 #include "common/hacks/hack_manager.h"
 #include "common/microprofile.h"
+#include "common/web_perf.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/service/gsp/gsp_gpu.h"
@@ -470,6 +471,7 @@ void GPU::SubmitCmdList(u32 index) {
     }
 
     MICROPROFILE_SCOPE(GPU_CmdlistProcessing);
+    WEB_PERF_SCOPE(gpu_ms);
 
     // Forward command list processing to the PICA core.
     const PAddr addr = config.GetPhysicalAddress(index);
@@ -490,6 +492,7 @@ void GPU::SubmitCmdList(u32 index) {
 }
 
 void GPU::MemoryFill(u32 index, u32 intr_index) {
+    WEB_PERF_SCOPE(gpu_ms);
     // Check if a memory fill was triggered.
     auto& config = impl->pica.regs.memory_fill_config[index];
     if (!config.trigger) {
@@ -524,6 +527,7 @@ void GPU::MemoryFill(u32 index, u32 intr_index) {
 }
 
 void GPU::MemoryTransfer() {
+    WEB_PERF_SCOPE(gpu_ms);
     // Check if a transfer was triggered.
     auto& config = impl->pica.regs.display_transfer_config;
     if (!config.trigger.Value()) {
@@ -563,6 +567,7 @@ void GPU::MemoryTransfer() {
 }
 
 void GPU::VBlankCallback(std::uintptr_t user_data, s64 cycles_late) {
+    WEB_PERF_SCOPE(gpu_ms);
     // Signal to GSP that GPU interrupt has occurred
     impl->signal_interrupt(Service::GSP::InterruptId::PDC0, 0);
     impl->signal_interrupt(Service::GSP::InterruptId::PDC1, 0);

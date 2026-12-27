@@ -32,6 +32,7 @@
 #include "citra_libretro/core_settings.h"
 #include "citra_libretro/environment.h"
 #include "citra_libretro/input/input_factory.h"
+#include "citra_libretro/web_perf_report.h"
 
 #include "common/arch.h"
 #if CITRA_ARCH(x86_64)
@@ -226,6 +227,10 @@ void retro_run() {
         LibRetro::UploadVideoFrame(nullptr, 0, 0, 0);
         return;
     }
+#if defined(__EMSCRIPTEN__)
+    const LibRetro::WebPerfFrame web_perf_frame;
+#endif
+
     // Check to see if we actually have any config updates to process.
     if (LibRetro::HasUpdatedConfig()) {
         LibRetro::ParseCoreOptions();

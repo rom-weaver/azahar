@@ -100,6 +100,7 @@ add_library(citra_common STATIC EXCLUDE_FROM_ALL
     unique_function.h
     unroll.h
     vector_math.h
+    web_perf.h
     web_util.cpp
     web_util.h
     x64/cpu_detect.cpp

@@ -10,6 +10,7 @@ add_library(citra_libretro_common OBJECT
         input/mouse_tracker.cpp
         input/mouse_tracker.h
         $<$<BOOL:${ENABLE_VULKAN}>: libretro_vk.cpp libretro_vk.h>
+        $<$<BOOL:${EMSCRIPTEN}>: web_perf_report.cpp web_perf_report.h>
         environment.cpp
         environment.h
         core_settings.cpp
