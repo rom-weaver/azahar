@@ -472,6 +472,8 @@ void RasterizerOpenGL::SetupVertexArray(u8* array_ptr, GLintptr buffer_offset,
             continue;
         }
 
+        const u32 upload_stride =
+            Common::AlignUp(loader.byte_count.Value(), VERTEX_STRIDE_ALIGNMENT);
         u32 offset = 0;
         for (u32 comp = 0; comp < loader.component_count && comp < 12; ++comp) {
             u32 attribute_index = loader.GetComponent(comp);
@@ -483,9 +485,7 @@ void RasterizerOpenGL::SetupVertexArray(u8* array_ptr, GLintptr buffer_offset,
                     u32 input_reg = regs.vs.GetRegisterForAttribute(attribute_index);
                     GLint size = vertex_attributes.GetNumElements(attribute_index);
                     GLenum type = MakeAttributeType(vertex_attributes.GetFormat(attribute_index));
-                    GLsizei stride =
-                        Common::AlignUp(loader.byte_count.Value(), VERTEX_STRIDE_ALIGNMENT);
-                    glVertexAttribPointer(input_reg, size, type, GL_FALSE, stride,
+                    glVertexAttribPointer(input_reg, size, type, GL_FALSE, upload_stride,
                                           reinterpret_cast<GLvoid*>(buffer_offset + offset));
                     enable_attributes[input_reg] = true;
 
@@ -507,8 +507,6 @@ void RasterizerOpenGL::SetupVertexArray(u8* array_ptr, GLintptr buffer_offset,
 
         res_cache.FlushRegion(data_addr, data_size);
         const u8* data = memory.GetPhysicalPointer(data_addr);
-        const u32 upload_stride =
-            Common::AlignUp(loader.byte_count.Value(), VERTEX_STRIDE_ALIGNMENT);
         const u32 upload_size = upload_stride * vertex_num;
         if (upload_size == data_size) {
             std::memcpy(array_ptr, data, data_size);
@@ -606,6 +604,14 @@ bool RasterizerOpenGL::AccelerateDrawBatch(bool is_indexed) {
 
 #if defined(__EMSCRIPTEN__)
 bool RasterizerOpenGL::CanDrawVertexArrayOnWebGL(bool is_indexed) {
+    // WebGL allows strides of up to 255 bytes, so the largest strides cannot be padded.
+    constexpr u32 MAX_STRIDE = Common::AlignDown(255U, VERTEX_STRIDE_ALIGNMENT);
+    for (const auto& loader : regs.pipeline.vertex_attributes.attribute_loaders) {
+        if (loader.component_count != 0 && loader.byte_count > MAX_STRIDE) {
+            return false;
+        }
+    }
+
     const auto info = AnalyzeVertexArray(is_indexed, VERTEX_STRIDE_ALIGNMENT);
     if (info.Invalid()) {
         return true;
