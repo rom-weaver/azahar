@@ -75,6 +75,13 @@ static constexpr const char* large_screen_proportion =
     citra_setting(BaseKeys::large_screen_proportion);
 static constexpr const char* render_3d = citra_setting(BaseKeys::render_3d);
 static constexpr const char* factor_3d = citra_setting(BaseKeys::factor_3d);
+static constexpr const char* disable_right_eye_render =
+    citra_setting(BaseKeys::disable_right_eye_render);
+#ifdef __EMSCRIPTEN__
+static constexpr const char* default_disable_right_eye_render = config::enabled;
+#else
+static constexpr const char* default_disable_right_eye_render = config::disabled;
+#endif
 } // namespace layout
 
 namespace storage {
@@ -577,6 +584,22 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
         "off"
     },
     {
+        config::layout::disable_right_eye_render,
+        "Skip Right Eye in 2D",
+        "Skip Right Eye in 2D",
+        "Some games draw the right eye image even when it is not shown. Skipping it makes "
+        "them faster. Turn this off if a game flickers or misses graphics. Has no effect "
+        "when a 3D mode is active.",
+        nullptr,
+        config::category::layout,
+        {
+            { config::enabled, "Enabled" },
+            { config::disabled, "Disabled" },
+            { nullptr, nullptr }
+        },
+        config::layout::default_disable_right_eye_render
+    },
+    {
         config::layout::factor_3d,
         "Stereoscopic 3D Depth",
         "Stereo 3D Depth",
@@ -1046,6 +1069,12 @@ static void ParseLayoutOptions(void) {
 
     Settings::values.render_3d =
         GetStereoRenderOption(LibRetro::FetchVariable(config::layout::render_3d, "off"));
+
+    Settings::values.disable_right_eye_render =
+        Settings::values.render_3d.GetValue() == Settings::StereoRenderOption::Off &&
+        LibRetro::FetchVariable(config::layout::disable_right_eye_render,
+                                config::layout::default_disable_right_eye_render) ==
+            config::enabled;
 
     Settings::values.factor_3d =
         static_cast<u32>(std::stoi(LibRetro::FetchVariable(config::layout::factor_3d, "0")));
