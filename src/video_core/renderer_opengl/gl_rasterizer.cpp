@@ -36,8 +36,11 @@ using namespace Pica::Shader::Generator;
 #if defined(__EMSCRIPTEN__)
 // The most that one draw may upload. The buffer itself is as large as its last upload.
 constexpr std::size_t VERTEX_BUFFER_SIZE = 8_MiB;
+// WebGL rejects attributes whose offset or stride is not a multiple of the component size.
+constexpr u32 VERTEX_STRIDE_ALIGNMENT = 4;
 #else
 constexpr std::size_t VERTEX_BUFFER_SIZE = 16_MiB;
+constexpr u32 VERTEX_STRIDE_ALIGNMENT = 1;
 #endif
 constexpr std::size_t INDEX_BUFFER_SIZE = 2_MiB;
 constexpr std::size_t UNIFORM_BUFFER_SIZE = 8_MiB;
@@ -480,7 +483,8 @@ void RasterizerOpenGL::SetupVertexArray(u8* array_ptr, GLintptr buffer_offset,
                     u32 input_reg = regs.vs.GetRegisterForAttribute(attribute_index);
                     GLint size = vertex_attributes.GetNumElements(attribute_index);
                     GLenum type = MakeAttributeType(vertex_attributes.GetFormat(attribute_index));
-                    GLsizei stride = loader.byte_count;
+                    GLsizei stride =
+                        Common::AlignUp(loader.byte_count.Value(), VERTEX_STRIDE_ALIGNMENT);
                     glVertexAttribPointer(input_reg, size, type, GL_FALSE, stride,
                                           reinterpret_cast<GLvoid*>(buffer_offset + offset));
                     enable_attributes[input_reg] = true;
@@ -502,10 +506,21 @@ void RasterizerOpenGL::SetupVertexArray(u8* array_ptr, GLintptr buffer_offset,
         const u32 data_size = loader.byte_count * vertex_num;
 
         res_cache.FlushRegion(data_addr, data_size);
-        std::memcpy(array_ptr, memory.GetPhysicalPointer(data_addr), data_size);
+        const u8* data = memory.GetPhysicalPointer(data_addr);
+        const u32 upload_stride =
+            Common::AlignUp(loader.byte_count.Value(), VERTEX_STRIDE_ALIGNMENT);
+        const u32 upload_size = upload_stride * vertex_num;
+        if (upload_size == data_size) {
+            std::memcpy(array_ptr, data, data_size);
+        } else {
+            for (u32 vertex = 0; vertex < vertex_num; ++vertex) {
+                std::memcpy(array_ptr + vertex * upload_stride, data + vertex * loader.byte_count,
+                            loader.byte_count);
+            }
+        }
 
-        array_ptr += data_size;
-        buffer_offset += data_size;
+        array_ptr += upload_size;
+        buffer_offset += upload_size;
     }
 
     for (std::size_t i = 0; i < enable_attributes.size(); ++i) {
@@ -591,19 +606,7 @@ bool RasterizerOpenGL::AccelerateDrawBatch(bool is_indexed) {
 
 #if defined(__EMSCRIPTEN__)
 bool RasterizerOpenGL::CanDrawVertexArrayOnWebGL(bool is_indexed) {
-    // WebGL rejects attributes whose offset or stride is not a multiple of the component size.
-    const auto& vertex_attributes = regs.pipeline.vertex_attributes;
-    for (const auto& loader : vertex_attributes.attribute_loaders) {
-        if (loader.component_count == 0 || loader.byte_count == 0) {
-            continue;
-        }
-        // The loaders are packed back to back, so each one must also keep the next one aligned.
-        if (loader.byte_count % sizeof(float) != 0) {
-            return false;
-        }
-    }
-
-    const auto info = AnalyzeVertexArray(is_indexed);
+    const auto info = AnalyzeVertexArray(is_indexed, VERTEX_STRIDE_ALIGNMENT);
     if (info.Invalid()) {
         return true;
     }
@@ -625,7 +628,7 @@ bool RasterizerOpenGL::CanDrawVertexArrayOnWebGL(bool is_indexed) {
 
 bool RasterizerOpenGL::AccelerateDrawBatchInternal(bool is_indexed) {
     const GLenum primitive_mode = MakePrimitiveMode(regs.pipeline.triangle_topology);
-    const auto vertex_array_info = AnalyzeVertexArray(is_indexed);
+    const auto vertex_array_info = AnalyzeVertexArray(is_indexed, VERTEX_STRIDE_ALIGNMENT);
 
     if (vertex_array_info.Invalid()) {
         // Do not draw anything if the vertex array is invalid.
