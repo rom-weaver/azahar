@@ -542,6 +542,10 @@ bool RasterizerOpenGL::SetupGeometryShader() {
         return false;
     }
 
+#if defined(__EMSCRIPTEN__)
+    // The vertex shader does the quaternion fix-up, because WebGL has no geometry shaders.
+    curr_shader_manager->UseTrivialGeometryShader();
+#else
     // Enable the quaternion fix-up geometry-shader only if we are actually doing per-fragment
     // lighting and care about proper quaternions. Otherwise just use standard vertex+fragment
     // shaders
@@ -550,18 +554,17 @@ bool RasterizerOpenGL::SetupGeometryShader() {
     } else {
         curr_shader_manager->UseFixedGeometryShader(regs);
     }
+#endif
 
     return true;
 }
 
 bool RasterizerOpenGL::AccelerateDrawBatch(bool is_indexed) {
 #if defined(__EMSCRIPTEN__)
-    // WebGL has no geometry shaders, so the quaternion fix-up that per-fragment lighting needs
-    // can only run on the CPU path.
-    // Small draws stay there too: the CPU shades them faster than the browser links a program.
+    // Small draws stay on the CPU, which shades them faster than the browser links a program.
     constexpr u32 MIN_ACCELERATED_VERTICES = 128;
     if (regs.pipeline.num_vertices < MIN_ACCELERATED_VERTICES ||
-        regs.pipeline.use_gs != Pica::PipelineRegs::UseGS::No || !regs.lighting.disable ||
+        regs.pipeline.use_gs != Pica::PipelineRegs::UseGS::No ||
         !CanDrawVertexArrayOnWebGL(is_indexed)) {
         return false;
     }

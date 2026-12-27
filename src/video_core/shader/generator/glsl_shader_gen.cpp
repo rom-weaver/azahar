@@ -82,6 +82,28 @@ constexpr std::string_view PositionOutput =
     "    gl_Position = vec4(vtx_pos.x, vtx_pos.y, -vtx_pos.z, vtx_pos.w);\n";
 #endif
 
+#if defined(__EMSCRIPTEN__)
+// A quaternion and its negation are the same rotation, but interpolating between the two goes the
+// long way around. Elsewhere a geometry shader flips the quaternions of a triangle that disagree.
+// WebGL has none, so the vertices pass on the rotated normal and tangent, which have no such sign.
+constexpr std::string_view QuaternionOutput = R"(
+void WriteQuaternion(vec4 q) {
+    float length_squared = dot(q, q);
+    q = length_squared > 0.0 ? q * inversesqrt(length_squared) : vec4(0.0, 0.0, 0.0, 1.0);
+    vertex_normal = vec3(2.0 * (q.x * q.z + q.w * q.y), 2.0 * (q.y * q.z - q.w * q.x),
+                         1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+    vertex_tangent = vec3(1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y + q.w * q.z),
+                          2.0 * (q.x * q.z - q.w * q.y));
+}
+)";
+#else
+constexpr std::string_view QuaternionOutput = R"(
+void WriteQuaternion(vec4 q) {
+    normquat = q;
+}
+)";
+#endif
+
 static std::string GetVertexInterfaceDeclaration(bool is_output, bool use_clip_planes,
                                                  bool separable_shader) {
     std::string out;
@@ -98,7 +120,12 @@ static std::string GetVertexInterfaceDeclaration(bool is_output, bool use_clip_p
     append_variable("vec2 texcoord1", ATTRIBUTE_TEXCOORD1);
     append_variable("vec2 texcoord2", ATTRIBUTE_TEXCOORD2);
     append_variable("float texcoord0_w", ATTRIBUTE_TEXCOORD0_W);
+#if defined(__EMSCRIPTEN__)
+    append_variable("vec3 vertex_normal", ATTRIBUTE_NORMQUAT);
+    append_variable("vec3 vertex_tangent", ATTRIBUTE_NORMQUAT);
+#else
     append_variable("vec4 normquat", ATTRIBUTE_NORMQUAT);
+#endif
     append_variable("vec3 view", ATTRIBUTE_VIEW);
 
     if (is_output && separable_shader) {
@@ -140,6 +167,7 @@ std::string GenerateTrivialVertexShader(bool use_clip_planes, bool separable_sha
 
     out += GetVertexInterfaceDeclaration(true, use_clip_planes, separable_shader);
     out += VSUniformBlockDef;
+    out += QuaternionOutput;
 
     out += R"(
 void main() {
@@ -148,7 +176,7 @@ void main() {
     texcoord1 = vert_texcoord1;
     texcoord2 = vert_texcoord2;
     texcoord0_w = vert_texcoord0_w;
-    normquat = vert_normquat;
+    WriteQuaternion(vert_normquat);
     view = vert_view;
     vec4 vtx_pos = SanitizeVertex(vert_position);
     if (flip_viewport) {
@@ -260,6 +288,7 @@ std::string GenerateVertexShader(const ShaderSetup& setup, const PicaVSConfig& c
             return "1.0";
         };
 
+        out += QuaternionOutput;
         out += "vec4 GetVertexQuaternion() {\n";
         out += "    return vec4(" + semantic(VSOutputAttributes::QUATERNION_X) + ", " +
                semantic(VSOutputAttributes::QUATERNION_Y) + ", " +
@@ -286,7 +315,7 @@ std::string GenerateVertexShader(const ShaderSetup& setup, const PicaVSConfig& c
             out += "    }\n\n";
         }
 
-        out += "    normquat = GetVertexQuaternion();\n";
+        out += "    WriteQuaternion(GetVertexQuaternion());\n";
         out += "    vec4 vtx_color = vec4(" + semantic(VSOutputAttributes::COLOR_R) + ", " +
                semantic(VSOutputAttributes::COLOR_G) + ", " +
                semantic(VSOutputAttributes::COLOR_B) + ", " +
