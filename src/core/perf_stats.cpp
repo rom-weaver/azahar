@@ -50,6 +50,17 @@ PerfStats::~PerfStats() {
     file.WriteString(stream.str());
 }
 
+// A game makes thousands of system calls per frame, and each clock read leaves WebAssembly. Nothing
+// shows these two times on Emscripten, so they are not measured there.
+#if defined(__EMSCRIPTEN__)
+void PerfStats::BeginSVCProcessing() {}
+
+void PerfStats::EndSVCProcessing() {}
+
+void PerfStats::BeginIPCProcessing() {}
+
+void PerfStats::EndIPCProcessing() {}
+#else
 void PerfStats::BeginSVCProcessing() {
     start_svc_time = Clock::now();
 }
@@ -65,6 +76,7 @@ void PerfStats::BeginIPCProcessing() {
 void PerfStats::EndIPCProcessing() {
     accumulated_ipc_time += (Clock::now() - start_ipc_time);
 }
+#endif
 
 void PerfStats::BeginGPUProcessing() {
     start_gpu_time = Clock::now();
