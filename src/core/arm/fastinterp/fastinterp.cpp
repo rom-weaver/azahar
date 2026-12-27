@@ -87,13 +87,11 @@ void ARM_FastInterp::Run() {
             break;
         }
 
-        bool cache_hit;
-        BasicBlock* block = cache_.LookupOrAllocate(pc, cache_hit);
-        if (cache_hit && block->IsThumb() != state_.thumb_mode) {
-            cache_hit = false; // Cached block is for wrong mode, re-decode
-        }
-        if (!cache_hit) {
+        BasicBlock* block = cache_.Lookup(pc);
+        if (!block || block->IsThumb() != state_.thumb_mode) {
+            block = cache_.NewBlock(pc);
             DecodeBlockInto(block, pc);
+            block = cache_.Store(*block);
         }
 
         u64 executed = ExecuteBlock(block);
@@ -129,8 +127,7 @@ void ARM_FastInterp::Step() {
     BasicBlock* block = cache_.Lookup(pc);
     if (!block || block->inst_count > 1) {
         // Create a single-instruction block for stepping
-        bool was_hit;
-        block = cache_.LookupOrAllocate(pc, was_hit);
+        block = cache_.NewBlock(pc);
         block->inst_count = 0;
 
         u32 inst = ReadMemory32(pc);
@@ -164,6 +161,7 @@ void ARM_FastInterp::Step() {
         term.ticks = block->instructions[slot].ticks;
         block->inst_count = slot + 1;
         block->end_pc = pc + 4;
+        block = cache_.Store(*block);
     }
 
     u64 executed = ExecuteBlock(block);
