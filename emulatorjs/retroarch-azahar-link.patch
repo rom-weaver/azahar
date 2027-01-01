@@ -1,0 +1,37 @@
+diff --git a/Makefile.emulatorjs b/Makefile.emulatorjs
+index c8da6a7..f0037ba 100644
+--- a/Makefile.emulatorjs
++++ b/Makefile.emulatorjs
+@@ -253,7 +253,7 @@ ifeq ($(HAVE_AL), 1)
+ endif
+ 
+ ifeq ($(HAVE_THREADS), 1)
+-   LDFLAGS += -s MAXIMUM_MEMORY=4294967296 -pthread -s PTHREAD_POOL_SIZE=$(PTHREAD_POOL_SIZE)
++   LDFLAGS += -s MAXIMUM_MEMORY=4294967296 -pthread -s PTHREAD_POOL_SIZE=$(PTHREAD_POOL_SIZE) -s DEFAULT_PTHREAD_STACK_SIZE=4194304
+    CFLAGS += -pthread -s SHARED_MEMORY
+ endif
+ 
+diff --git a/emulatorjs/build-emulatorjs.sh b/emulatorjs/build-emulatorjs.sh
+index a2e7bfd..0d58fcd 100755
+--- a/emulatorjs/build-emulatorjs.sh
++++ b/emulatorjs/build-emulatorjs.sh
+@@ -69,7 +69,7 @@ needsThreads=("ppsspp" "azahar")
+ largeThreads=("ppsspp" "azahar")
+ noCHD=("mame2003" "mame2003_plus" "pcsx_rearmed" "genesis_plus_gx" "genesis_plus_gx_wide" "azahar")
+ no7Zip=("bsnes")
+-needsAsync=("mupen64plus_next" "dosbox_pure" "ppsspp" "azahar" "bsnes")
++needsAsync=("mupen64plus_next" "dosbox_pure" "ppsspp" "bsnes")
+ 
+ for f in $(ls -v *_emscripten.bc); do
+   name=`echo "$f" | sed "s/\(_libretro_emscripten\|\).bc$//"`
+@@ -114,6 +114,10 @@ for f in $(ls -v *_emscripten.bc); do
+   if [[ $(containsElement $name "${largeThreads[@]}") = 1 ]]; then
+     pthread=32
+   fi
++  if [[ $name = "azahar" ]]; then
++    heap_mem=805306368 # 768mb
++    pthread=8 # more start on demand
++  fi
+   if [[ $(containsElement $name "${no7Zip[@]}") = 1 ]]; then
+     sevenZip=0
+   fi
