@@ -34,6 +34,15 @@ void FmtLogMessage(Class log_class, Level log_level, const char* filename, unsig
                       fmt::make_format_args(args...));
 }
 
+#if defined(__EMSCRIPTEN__) && !defined(_DEBUG)
+/// A web page has no debug build to switch to. So its release build has the trace lines of the
+/// classes that say which files a game reads. The classes that log every instruction or system call
+/// stay out.
+constexpr bool IsTraceBuiltIn(Class log_class) {
+    return log_class == Class::Common_Filesystem || log_class == Class::Service_FS;
+}
+#endif
+
 } // namespace Common::Log
 
 // Define the fmt lib macros
@@ -46,6 +55,15 @@ void FmtLogMessage(Class log_class, Level log_level, const char* filename, unsig
     Common::Log::FmtLogMessage(Common::Log::Class::log_class, Common::Log::Level::Trace,           \
                                Common::Log::TrimSourcePath(__FILE__), __LINE__, __func__,          \
                                __VA_ARGS__)
+#elif defined(__EMSCRIPTEN__)
+#define LOG_TRACE(log_class, ...)                                                                  \
+    do {                                                                                           \
+        if constexpr (Common::Log::IsTraceBuiltIn(Common::Log::Class::log_class)) {                \
+            Common::Log::FmtLogMessage(Common::Log::Class::log_class, Common::Log::Level::Trace,   \
+                                       Common::Log::TrimSourcePath(__FILE__), __LINE__, __func__,  \
+                                       __VA_ARGS__);                                               \
+        }                                                                                          \
+    } while (0)
 #else
 #define LOG_TRACE(log_class, fmt, ...) (void(0))
 #endif
