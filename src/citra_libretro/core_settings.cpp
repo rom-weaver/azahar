@@ -8,6 +8,9 @@
 #include "citra_libretro/environment.h"
 
 #include "common/file_util.h"
+#include "common/logging/backend.h"
+#include "common/logging/filter.h"
+#include "common/logging/log.h"
 #include "common/settings.h"
 #include "core/hle/service/cfg/cfg.h"
 
@@ -47,6 +50,7 @@ namespace system {
 static constexpr const char* is_new_3ds = citra_setting(BaseKeys::is_new_3ds);
 static constexpr const char* region_value = citra_setting(BaseKeys::region_value);
 static constexpr const char* language_value = citra_setting(BaseKeys::language_value);
+static constexpr const char* log_level = "citra_log_level";
 } // namespace system
 
 namespace audio {
@@ -265,6 +269,22 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
             { nullptr, nullptr }
         },
         "english"
+    },
+    {
+        config::system::log_level,
+        "Log Level",
+        "Log Level",
+        "How much the core logs. In a web build, Trace also logs the files that a game reads.",
+        nullptr,
+        config::category::system,
+        {
+            { "Warning", "Warning" },
+            { "Info", "Info" },
+            { "Debug", "Debug" },
+            { "Trace", "Trace" },
+            { nullptr, nullptr }
+        },
+        "Debug"
     },
 
     // Audio Category
@@ -933,6 +953,11 @@ static void ParseSystemOptions(void) {
 
     LibRetro::settings.language_value =
         GetLanguageValue(LibRetro::FetchVariable(config::system::language_value, "English"));
+
+    Common::Log::Filter log_filter;
+    log_filter.ParseFilterString("*:" +
+                                 LibRetro::FetchVariable(config::system::log_level, "Debug"));
+    Common::Log::SetGlobalFilter(log_filter);
 }
 
 static Settings::AudioEmulation GetAudioEmulation(const std::string& name) {
