@@ -11,6 +11,8 @@
 #include <ctime>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
+#include <fmt/format.h>
 #include <zstd.h>
 #include <zstd_seekable.h>
 
@@ -85,6 +87,101 @@ std::vector<u8> DecompressDataZSTD(std::span<const u8> compressed) {
     }
 
     return decompressed;
+}
+
+static std::size_t ThrowOnError(std::size_t result) {
+    if (ZSTD_isError(result)) {
+        throw std::runtime_error(fmt::format("ZSTD error: {}", ZSTD_getErrorName(result)));
+    }
+    return result;
+}
+
+ZSTDOutputBuffer::ZSTDOutputBuffer(std::vector<u8>& destination_)
+    : destination{destination_}, chunk(ZSTD_CStreamOutSize()), context{ZSTD_createCCtx()} {}
+
+ZSTDOutputBuffer::~ZSTDOutputBuffer() {
+    ZSTD_freeCCtx(context);
+}
+
+void ZSTDOutputBuffer::Compress(const void* data, std::size_t size, bool is_last) {
+    ZSTD_inBuffer input{data, size, 0};
+    const auto mode = is_last ? ZSTD_e_end : ZSTD_e_continue;
+    std::size_t remaining = 0;
+    do {
+        ZSTD_outBuffer output{chunk.data(), chunk.size(), 0};
+        remaining = ThrowOnError(ZSTD_compressStream2(context, &output, &input, mode));
+        destination.insert(destination.end(), chunk.begin(), chunk.begin() + output.pos);
+    } while (is_last ? remaining != 0 : input.pos < input.size);
+}
+
+void ZSTDOutputBuffer::Finish() {
+    Compress(nullptr, 0, true);
+}
+
+ZSTDOutputBuffer::int_type ZSTDOutputBuffer::overflow(int_type character) {
+    if (!traits_type::eq_int_type(character, traits_type::eof())) {
+        const char value = traits_type::to_char_type(character);
+        Compress(&value, 1, false);
+    }
+    return traits_type::not_eof(character);
+}
+
+std::streamsize ZSTDOutputBuffer::xsputn(const char* data, std::streamsize size) {
+    Compress(data, static_cast<std::size_t>(size), false);
+    return size;
+}
+
+ZSTDInputBuffer::ZSTDInputBuffer(std::span<const u8> source_)
+    : source{source_}, chunk(ZSTD_DStreamOutSize()), context{ZSTD_createDCtx()} {}
+
+ZSTDInputBuffer::~ZSTDInputBuffer() {
+    ZSTD_freeDCtx(context);
+}
+
+std::size_t ZSTDInputBuffer::Decompress(char* data, std::size_t size) {
+    ZSTD_outBuffer output{data, size, 0};
+    while (output.pos == 0) {
+        ZSTD_inBuffer input{source.data(), source.size(), 0};
+        const std::size_t remaining = ThrowOnError(ZSTD_decompressStream(context, &output, &input));
+        source = source.subspan(input.pos);
+        // The frame has ended, or its rest is missing.
+        if (output.pos == 0 && (remaining == 0 || source.empty())) {
+            break;
+        }
+    }
+    return output.pos;
+}
+
+ZSTDInputBuffer::int_type ZSTDInputBuffer::underflow() {
+    const std::size_t size = Decompress(chunk.data(), chunk.size());
+    setg(chunk.data(), chunk.data(), chunk.data() + size);
+    return size == 0 ? traits_type::eof() : traits_type::to_int_type(chunk.front());
+}
+
+std::streamsize ZSTDInputBuffer::xsgetn(char* data, std::streamsize size) {
+    std::streamsize copied = std::min<std::streamsize>(size, egptr() - gptr());
+    std::copy_n(gptr(), copied, data);
+    gbump(static_cast<int>(copied));
+    while (copied < size) {
+        // A large block goes straight to its place. A small one leaves the rest for the next read.
+        if (size - copied >= static_cast<std::streamsize>(chunk.size())) {
+            const std::size_t written =
+                Decompress(data + copied, static_cast<std::size_t>(size - copied));
+            if (written == 0) {
+                break;
+            }
+            copied += static_cast<std::streamsize>(written);
+            continue;
+        }
+        if (traits_type::eq_int_type(underflow(), traits_type::eof())) {
+            break;
+        }
+        const auto part = std::min<std::streamsize>(size - copied, egptr() - gptr());
+        std::copy_n(gptr(), part, data + copied);
+        gbump(static_cast<int>(part));
+        copied += part;
+    }
+    return copied;
 }
 
 } // namespace Common::Compression

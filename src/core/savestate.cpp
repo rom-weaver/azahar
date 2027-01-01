@@ -2,8 +2,11 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <sstream>
+#include <string_view>
 #include <cryptopp/hex.h>
 #include <fmt/ranges.h>
 #include "common/archives.h"
@@ -37,6 +40,10 @@ static_assert(sizeof(CSTHeader) == 256, "CSTHeader should be 256 bytes");
 #pragma pack(pop)
 
 constexpr std::array<u8, 4> header_magic_bytes{{'C', 'S', 'T', 0x1B}};
+
+/// States in a buffer carry this version, and only the same version loads. A frontend keeps them
+/// between releases of the core. Raise it when a release changes what any class serializes.
+constexpr std::string_view StateBufferVersion = "2127.1.1-state1";
 
 static std::string GetSaveStatePath(u64 program_id, u64 movie_id, u32 slot) {
     if (movie_id) {
@@ -245,38 +252,26 @@ void System::LoadState(u32 slot) {
 }
 
 std::vector<u8> System::SaveStateBuffer() const {
-    std::ostringstream sstream{std::ios_base::binary};
-    // Serialize
-    oarchive oa{sstream};
-    oa&* this;
-
-    const std::string& str{sstream.str()};
-    const auto data = std::span<const u8>{reinterpret_cast<const u8*>(str.data()), str.size()};
-    auto buffer = Common::Compression::CompressDataZSTDDefault(data);
-
     CSTHeader header{};
     header.filetype = header_magic_bytes;
     header.program_id = title_id;
-    std::string rev_bytes;
-    CryptoPP::StringSource ss(Common::g_scm_rev, true,
-                              new CryptoPP::HexDecoder(new CryptoPP::StringSink(rev_bytes)));
-    std::memcpy(header.revision.data(), rev_bytes.data(), sizeof(header.revision));
     header.time = std::chrono::duration_cast<std::chrono::seconds>(
                       std::chrono::system_clock::now().time_since_epoch())
                       .count();
-    const std::string build_fullname = Common::g_build_fullname;
-    std::memset(header.build_name.data(), 0, sizeof(header.build_name));
-    std::memcpy(header.build_name.data(), build_fullname.c_str(),
-                std::min(build_fullname.length(), sizeof(header.build_name) - 1));
-
-    const std::string build_version = Common::g_build_version;
-    std::memset(header.build_version.data(), 0, sizeof(header.build_version));
-    std::memcpy(header.build_version.data(), build_version.c_str(),
-                std::min(build_version.length(), sizeof(header.build_version) - 1));
+    static_assert(StateBufferVersion.size() < sizeof(header.build_version));
+    std::ranges::copy(StateBufferVersion, header.build_version.begin());
 
     std::vector<u8> result((u8*)&header, (u8*)&header + sizeof(header));
-    std::copy(buffer.begin(), buffer.end(), std::back_inserter(result));
 
+    // Compresses while it serializes. The console's memory alone is about 300 MiB, and a copy of it
+    // is more than a browser on a phone can spare.
+    Common::Compression::ZSTDOutputBuffer compressor{result};
+    std::ostream stream{&compressor};
+    {
+        oarchive oa{stream};
+        oa&* this;
+    }
+    compressor.Finish();
     return result;
 }
 
@@ -288,7 +283,7 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
         return false;
     }
 
-    header = *((CSTHeader*)buffer.data());
+    std::memcpy(&header, buffer.data(), sizeof(header));
 
     if (header.filetype != header_magic_bytes) {
         LOG_ERROR(Core, "Invalid save state");
@@ -299,24 +294,18 @@ bool System::LoadStateBuffer(std::vector<u8> buffer) {
         LOG_ERROR(Core, "Save state isn't for the current game");
         return false;
     }
-    std::string revision = fmt::format("{:02x}", fmt::join(header.revision, ""));
-    if (revision != Common::g_scm_rev) {
-        LOG_ERROR(Core,
-                  "Save state file created from a different revision (core: {}, savestate: {})",
-                  Common::g_scm_rev, revision);
+    header.build_version.back() = 0;
+    const std::string_view version{reinterpret_cast<const char*>(header.build_version.data())};
+    if (version != StateBufferVersion) {
+        LOG_ERROR(Core, "Save state has a different version (core: {}, savestate: {})",
+                  StateBufferVersion, version);
         return false;
     }
 
-    std::vector<u8> state(buffer.begin() + sizeof(CSTHeader), buffer.end());
-    auto decompressed = Common::Compression::DecompressDataZSTD(state);
-
-    std::istringstream sstream{
-        std::string{reinterpret_cast<char*>(decompressed.data()), decompressed.size()},
-        std::ios_base::binary};
-    decompressed.clear();
-
     // Deserialize
-    iarchive ia{sstream};
+    Common::Compression::ZSTDInputBuffer decompressor{std::span{buffer}.subspan(sizeof(header))};
+    std::istream stream{&decompressor};
+    iarchive ia{stream};
     ia&* this;
 
     return true;

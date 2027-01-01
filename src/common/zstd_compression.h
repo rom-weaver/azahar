@@ -9,6 +9,7 @@
 #pragma once
 
 #include <span>
+#include <streambuf>
 #include <unordered_map>
 #include <vector>
 
@@ -16,6 +17,9 @@
 #include <boost/serialization/unordered_map.hpp>
 #include "common/archives.h"
 #include "common/common_types.h"
+
+struct ZSTD_CCtx_s;
+struct ZSTD_DCtx_s;
 
 namespace Common::Compression {
 
@@ -56,6 +60,46 @@ namespace Common::Compression {
  * @return the decompressed data.
  */
 [[nodiscard]] std::vector<u8> DecompressDataZSTD(std::span<const u8> compressed);
+
+/// Appends what is written to it to a vector, as one Zstandard frame. Throws on a Zstandard error.
+class ZSTDOutputBuffer final : public std::streambuf {
+public:
+    explicit ZSTDOutputBuffer(std::vector<u8>& destination);
+    ~ZSTDOutputBuffer() override;
+
+    /// Ends the frame. Nothing can be written after it.
+    void Finish();
+
+protected:
+    int_type overflow(int_type character) override;
+    std::streamsize xsputn(const char* data, std::streamsize size) override;
+
+private:
+    void Compress(const void* data, std::size_t size, bool is_last);
+
+    std::vector<u8>& destination;
+    std::vector<u8> chunk;
+    ZSTD_CCtx_s* context;
+};
+
+/// Reads the contents of one Zstandard frame. Throws on a Zstandard error.
+class ZSTDInputBuffer final : public std::streambuf {
+public:
+    explicit ZSTDInputBuffer(std::span<const u8> source);
+    ~ZSTDInputBuffer() override;
+
+protected:
+    int_type underflow() override;
+    std::streamsize xsgetn(char* data, std::streamsize size) override;
+
+private:
+    /// Returns the number of bytes written, which is zero only at the end of the frame.
+    std::size_t Decompress(char* data, std::size_t size);
+
+    std::span<const u8> source;
+    std::vector<char> chunk;
+    ZSTD_DCtx_s* context;
+};
 
 } // namespace Common::Compression
 
