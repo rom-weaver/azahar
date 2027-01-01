@@ -1,10 +1,11 @@
 # Builds the Azahar EmulatorJS core and publishes it as a GitHub release.
 #
-# - Every push to emulatorjs-2127.1.1 publishes a prerelease, emulatorjs-nightly-<commit>.
-# - Run workflow (workflow_dispatch) publishes a numbered release, emulatorjs-2127.1.1-rw<number>.
+# - Every push to emulatorjs-2127.1.1 publishes a prerelease, <upstream>-nightly.<commit>.
+# - Run workflow (workflow_dispatch) publishes a numbered release, <upstream>-rw.<number>.
+# <upstream> is the newest upstream release in the branch's history, so an upstream merge updates it.
 #
 # Published files are never replaced, because rom-weaver pins their checksums.
-# When the branch moves to a new Azahar version, change the branch name and the tag prefix here.
+# When the branch moves to a new Azahar version, change the branch name here.
 name: EmulatorJS core release
 
 on:
@@ -12,8 +13,8 @@ on:
     branches: [emulatorjs-2127.1.1]
   workflow_dispatch:
     inputs:
-      version:
-        description: Release number such as 13. Leave empty for the next number.
+      number:
+        description: Release number, the N in <upstream version>-rw.N. Leave empty for the next one.
         required: false
         default: ''
 
@@ -44,28 +45,36 @@ jobs:
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+          NUMBER: ${{ inputs.number }}
         run: |
-          prefix='emulatorjs-2127.1.1-rw'
-          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$prefix" --jq '.[].ref')
-          last=$(sed "s|^refs/tags/$prefix||" <<<"$tags" | grep -E '^[0-9]+$' | sort -V | tail -n 1 || true)
+          # The newest upstream release in this commit's history is the version the fork is based on.
+          git init -q --bare "$RUNNER_TEMP/history"
+          cd "$RUNNER_TEMP/history"
+          git fetch -q --no-tags --filter=tree:0 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git fetch -q --no-tags --filter=tree:0 "https://github.com/azahar-emu/azahar.git" 'refs/tags/2*:refs/tags/2*'
+          base=$(git describe --tags --abbrev=0 --exclude '*-*' "$GITHUB_SHA")
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            tag="emulatorjs-nightly-${GITHUB_SHA::7}"
+            tag="$base-nightly.${GITHUB_SHA::7}"
           else
-            if [ -z "$VERSION" ]; then
-              [ -n "$last" ] || { echo "::error::No numbered release found; enter a version"; exit 1; }
-              VERSION="$((last + 1))"
+            tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$base-rw." --jq '.[].ref')
+            if [ -z "$NUMBER" ]; then
+              last=$(grep -oE '[0-9]+$' <<<"$tags" | sort -n | tail -n 1 || true)
+              # Releases of 2127.1.1 before this tag format ended at rw12.
+              [ "$base" != 2127.1.1 ] || last=${last:-12}
+              NUMBER=$((${last:-0} + 1))
             fi
-            [[ "$VERSION" =~ ^[0-9]+$ ]] || { echo "::error::Invalid version: $VERSION"; exit 1; }
-            tag="$prefix$VERSION"
+            [[ "$NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Invalid release number: $NUMBER"; exit 1; }
+            tag="$base-rw.$NUMBER"
             if grep -qxF "refs/tags/$tag" <<<"$tags"; then
               echo "::error::$tag exists already; published files are never replaced"
               exit 1
             fi
           fi
+          # Release notes start at the latest numbered release, also across upstream versions.
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null) || previous=
           {
             echo "tag=$tag"
-            echo "previous=${last:+$prefix$last}"
+            echo "previous=$previous"
           } >>"$GITHUB_OUTPUT"
           echo "Tag: $tag" >>"$GITHUB_STEP_SUMMARY"
 
@@ -152,8 +161,8 @@ jobs:
             exit 0
           fi
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          args=(--target "$GITHUB_SHA" --title "Azahar 2127.1.1 for EmulatorJS (${TAG#emulatorjs-})" --generate-notes
-            --notes "Azahar libretro core for EmulatorJS, on upstream Azahar 2127.1.1, built from $GITHUB_SHA by $run_url. No game was run to test this build.")
+          args=(--target "$GITHUB_SHA" --title "Azahar $TAG" --generate-notes
+            --notes "Azahar libretro core for EmulatorJS, on upstream Azahar ${TAG%%-*}, built from $GITHUB_SHA by $run_url. No game was run to test this build.")
           [ -z "$PREVIOUS" ] || args+=(--notes-start-tag "$PREVIOUS")
           if [ "$GITHUB_EVENT_NAME" = push ]; then args+=(--prerelease); else args+=(--latest); fi
           gh release create "$TAG" ./* "${args[@]}"
